@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import {
   readGlobalConfig,
   resolveGlobalConfigPath,
@@ -272,12 +273,17 @@ function applyDefaultProvider(
   if (!provider) {
     return partialConfig;
   }
-  const model = registry.getDefaultModel() || provider.models[0] || "";
+  const fallbackModel = registry.getDefaultModel() || provider.models[0] || "";
+  const model = fallbackModel || partialConfig.model || "";
+  if (!fallbackModel && model) {
+    // 旧格式顶层 model 兜底时补进 provider 模型列表，保证 /model 能列出当前模型
+    provider.models.push(model);
+  }
   return {
     ...partialConfig,
     apiKey: provider.apiKey || partialConfig.apiKey,
     baseUrl: provider.baseUrl || partialConfig.baseUrl,
-    model: model || partialConfig.model || "",
+    model,
     thinkingStyle: provider.thinkingStyle ?? partialConfig.thinkingStyle,
     thinkingEffortMap:
       provider.thinkingEffortMap ?? partialConfig.thinkingEffortMap,
@@ -371,6 +377,26 @@ export async function loadLlmRuntimeConfig(
   }
   const wizardConfig = await runSetupWizard(resolvedConfig, channels);
   const mergedLlmConfig = { ...wizardConfig, ...thinkingConfig };
+  const providerName = registry?.getDefaultProvider();
+  const provider = providerName ? registry?.getProvider(providerName) : undefined;
+  if (registry && providerName && provider) {
+    // 多 Provider 配置下把补全结果写回默认 provider，避免旧格式字段与新格式并存
+    if (wizardConfig.baseUrl) {
+      provider.baseUrl = wizardConfig.baseUrl;
+    }
+    if (wizardConfig.apiKey) {
+      provider.apiKey = wizardConfig.apiKey;
+    }
+    const wizardModel = wizardConfig.model.trim();
+    if (wizardModel && !provider.models.includes(wizardModel)) {
+      provider.models.push(wizardModel);
+    }
+    if (wizardModel) {
+      registry.switchTo(providerName, wizardModel);
+    }
+    saveProviderRegistry(registry, channels, globalPath, projectPath);
+    return { llmConfig: mergedLlmConfig, baseLlmConfig, registry };
+  }
   saveConfigFile(mergedLlmConfig, channels, globalPath);
   return { llmConfig: mergedLlmConfig, baseLlmConfig, registry };
 }
@@ -423,8 +449,11 @@ export function loadLlmProviderRegistry(
  * 把注册表当前内容保存到配置文件：写入 providers 与默认项，
  * 并移除旧格式单 provider 字段，完成格式统一
  *
- * 项目层若声明了 defaultProvider / defaultModel，会同步覆盖这两个默认项：
- * 项目配置优先级高于全局，只改全局会让本次切换在下次启动时被项目配置覆盖
+ * 分层保存规则：
+ * - 项目层已定义的同名 Provider 由项目层承载修改，不复制到全局层，避免项目密钥泄露到用户级配置；
+ *   项目层中被删除的 Provider 一并移除，否则下次启动会从项目层复活
+ * - 项目层声明了 defaultProvider / defaultModel 时同步覆盖默认项，
+ *   项目配置优先级高于全局，只改全局会让本次切换在下次启动时被项目配置覆盖
  * @param {ProviderRegistry} registry - provider 注册表
  * @param {SessionChannels} channels - 会话通道集合
  * @param {string} [configPath] - 全局配置文件路径（缺省 ~/.tx-cli/config.json，测试可注入）
@@ -438,12 +467,46 @@ export function saveProviderRegistry(
   projectPath: string = resolveProjectConfigPath(process.cwd()),
 ): void {
   const existingLlm = asRecord(readGlobalConfig(configPath).configData.llm);
+  const existingGlobalProviders = asRecord(existingLlm.providers);
   const snapshot = registry.getConfig();
+  const desiredProviders = snapshot.providers;
+  const hasProject = Boolean(projectPath && projectPath !== configPath);
+  const projectLlm = hasProject
+    ? asRecord(readGlobalConfig(projectPath).configData.llm)
+    : {};
+  const projectProviders = hasProject ? asRecord(projectLlm.providers) : {};
+  const projectDeclaresDefaults =
+    projectLlm.defaultProvider !== undefined ||
+    projectLlm.defaultModel !== undefined;
+  // 删除 Provider 后默认 provider 可能失效：落盘前校正，避免下次启动得到悬空的默认组合；
+  // provider 未变化时保留调用方显式切换的模型，由装载阶段统一校验模型归属
+  const providerNames = Object.keys(desiredProviders);
+  const defaultProvider =
+    desiredProviders[snapshot.defaultProvider] !== undefined
+      ? snapshot.defaultProvider
+      : providerNames[0] ?? "";
+  const defaultModel =
+    defaultProvider !== snapshot.defaultProvider
+      ? desiredProviders[defaultProvider]?.models[0] ?? ""
+      : snapshot.defaultModel;
+
+  // 全局层：项目层覆盖的同名 Provider 保留原值（修改交给项目层），其余按注册表写入；
+  // 已从注册表删除的 Provider 不再写入全局层
+  const nextGlobalProviders: Record<string, unknown> = {};
+  for (const [name, provider] of Object.entries(desiredProviders)) {
+    if (projectProviders[name] !== undefined) {
+      if (existingGlobalProviders[name] !== undefined) {
+        nextGlobalProviders[name] = existingGlobalProviders[name];
+      }
+      continue;
+    }
+    nextGlobalProviders[name] = provider;
+  }
   const nextLlm: Record<string, unknown> = {
     ...existingLlm,
-    providers: snapshot.providers,
-    defaultProvider: snapshot.defaultProvider,
-    defaultModel: snapshot.defaultModel,
+    providers: nextGlobalProviders,
+    defaultProvider,
+    defaultModel,
   };
   // 旧格式字段已被 providers 取代，写回时移除避免与新格式并存产生歧义
   delete nextLlm.apiKey;
@@ -451,21 +514,35 @@ export function saveProviderRegistry(
   delete nextLlm.model;
   updateConfigSection("llm", nextLlm, configPath);
   const savedPaths = [configPath];
-  if (projectPath && projectPath !== configPath) {
-    const projectLlm = asRecord(readGlobalConfig(projectPath).configData.llm);
-    if (
-      projectLlm.defaultProvider !== undefined ||
-      projectLlm.defaultModel !== undefined
-    ) {
-      updateConfigSection(
-        "llm",
-        {
-          ...projectLlm,
-          defaultProvider: snapshot.defaultProvider,
-          defaultModel: snapshot.defaultModel,
-        },
-        projectPath,
-      );
+
+  if (hasProject) {
+    // 项目层：只更新已存在的同名 Provider，并移除已被删除的 Provider
+    const nextProjectProviders: Record<string, unknown> = {};
+    let projectProvidersChanged = false;
+    for (const [name, provider] of Object.entries(desiredProviders)) {
+      if (projectProviders[name] === undefined) {
+        continue;
+      }
+      nextProjectProviders[name] = provider;
+      if (!isDeepStrictEqual(projectProviders[name], provider)) {
+        projectProvidersChanged = true;
+      }
+    }
+    for (const name of Object.keys(projectProviders)) {
+      if (desiredProviders[name] === undefined) {
+        projectProvidersChanged = true;
+      }
+    }
+    if (projectProvidersChanged || projectDeclaresDefaults) {
+      const nextProjectLlm: Record<string, unknown> = { ...projectLlm };
+      if (projectProvidersChanged) {
+        nextProjectLlm.providers = nextProjectProviders;
+      }
+      if (projectDeclaresDefaults) {
+        nextProjectLlm.defaultProvider = defaultProvider;
+        nextProjectLlm.defaultModel = defaultModel;
+      }
+      updateConfigSection("llm", nextProjectLlm, projectPath);
       savedPaths.push(projectPath);
     }
   }

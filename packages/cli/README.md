@@ -149,7 +149,8 @@ tx-cli commit-fix "#532311 优化属性设置 https://ones.x.cn/abc"
 - 菜单操作：添加 / 编辑 / 删除 Provider，设置默认 Provider/Model，查看当前配置
 - 每个 Provider 保存 `baseUrl`、`apiKey` 与模型列表，可选配置思考风格、档位映射与单价
 - 结果写入 `~/.tx-cli/config.json` 的 `llm.providers` 段；旧格式单 Provider 配置（`llm.baseUrl` / `llm.apiKey` / `llm.model`）会自动迁移，无需手动改写
-- 项目级 `<cwd>/.tx-cli/config.json` 可覆盖全局同名 Provider；多轮对话中可用 `/model` 切换默认值
+- 项目级 `<cwd>/.tx-cli/config.json` 可覆盖全局同名 Provider；对项目层已定义的 Provider 做编辑/删除时会写回项目配置文件，避免被项目层覆盖或“复活”
+- `defaultModel` 不属于所选 Provider 的模型列表时会告警并回退到该 Provider 的首个模型；多轮对话中可用 `/model` 切换默认值
 
 ```bash
 tx-cli config
