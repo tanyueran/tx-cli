@@ -228,7 +228,22 @@ function buildMultiProviderConfig(
   }
   const declaredModel =
     typeof defaultModel === "string" ? defaultModel.trim() : "";
-  const model = declaredModel || providers[providerName].models[0] || "";
+  const provider = providers[providerName];
+  let model = declaredModel;
+  if (declaredModel) {
+    if (provider.models.length === 0) {
+      // 没有模型列表时把声明的默认模型补进列表，保证 /model 能列出当前模型
+      provider.models = [declaredModel];
+    } else if (!provider.models.includes(declaredModel)) {
+      warn(
+        channels,
+        `llm.defaultModel "${declaredModel}" 不属于 Provider "${providerName}" 的模型列表，已回退为 "${provider.models[0]}"`,
+      );
+      model = provider.models[0];
+    }
+  } else {
+    model = provider.models[0] || "";
+  }
   if (!model) {
     warn(
       channels,

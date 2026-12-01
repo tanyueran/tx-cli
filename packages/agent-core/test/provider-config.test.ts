@@ -13,7 +13,10 @@ import {
   migrateLlmConfig,
   normalizeMultiProviderConfig,
 } from "@tanyueran/agent-core/llm/provider-config";
-import { resolveLlmConfig } from "@tanyueran/agent-core/llm/provider-registry";
+import {
+  ProviderRegistry,
+  resolveLlmConfig,
+} from "@tanyueran/agent-core/llm/provider-registry";
 import { createMockChannels } from "./helpers/mock-channels";
 
 /** 测试用临时目录 */
@@ -494,5 +497,217 @@ describe("loadLlmRuntimeConfig 切换基线", () => {
     expect(next.thinkingStyle).toBe("reasoning_effort");
     expect(next.thinkingEffortMap).toEqual({ low: "minimal" });
     expect(next.pricing).toEqual({ inputPerMillion: 3, outputPerMillion: 4 });
+  });
+});
+
+describe("默认模型校验", () => {
+  it("默认模型不属于 Provider 模型列表时回退首个模型并告警", () => {
+    const channels = createMockChannels();
+    const config = normalizeMultiProviderConfig(
+      {
+        providers: {
+          openai: {
+            baseUrl: "https://api.openai.com/v1",
+            apiKey: "sk",
+            models: ["gpt-4o", "gpt-4o-mini"],
+          },
+        },
+        defaultProvider: "openai",
+        defaultModel: "gpt-3.5-turbo",
+      },
+      channels,
+    );
+
+    expect(config?.defaultModel).toBe("gpt-4o");
+    expect(channels.output.texts.join("\n")).toContain("不属于 Provider");
+  });
+
+  it("Provider 无模型列表时把声明的默认模型补进列表", () => {
+    const channels = createMockChannels();
+    const config = normalizeMultiProviderConfig(
+      {
+        providers: {
+          custom: {
+            baseUrl: "https://custom.example.com/v1",
+            apiKey: "sk",
+            models: [],
+          },
+        },
+        defaultProvider: "custom",
+        defaultModel: "custom-model",
+      },
+      channels,
+    );
+
+    expect(config?.providers.custom.models).toEqual(["custom-model"]);
+    expect(config?.defaultModel).toBe("custom-model");
+  });
+});
+
+describe("多 Provider 配置的首次补全", () => {
+  it("向导结果写回默认 Provider，不产生旧格式字段", async () => {
+    const globalPath = join(dir, "global.json");
+    const projectPath = join(dir, "none.json");
+    writeFileSync(
+      globalPath,
+      JSON.stringify({
+        llm: {
+          providers: {
+            deepseek: {
+              baseUrl: "https://api.deepseek.com/v1",
+              apiKey: "sk-old",
+              models: [],
+            },
+          },
+          defaultProvider: "deepseek",
+          defaultModel: "",
+        },
+      }),
+    );
+    const channels = createMockChannels();
+    channels.prompt.input = async (message: string) => {
+      if (message === "API Key") return "sk-new";
+      if (message.startsWith("Base URL")) return "https://api.deepseek.com/v1";
+      return "deepseek-chat";
+    };
+
+    const runtime = await loadLlmRuntimeConfig(
+      channels,
+      globalPath,
+      projectPath,
+    );
+
+    expect(runtime.llmConfig.model).toBe("deepseek-chat");
+    expect(runtime.registry?.getModels("deepseek")).toContain("deepseek-chat");
+    const onDisk = JSON.parse(readFileSync(globalPath, "utf-8"));
+    expect(onDisk.llm.providers.deepseek).toEqual({
+      baseUrl: "https://api.deepseek.com/v1",
+      apiKey: "sk-new",
+      models: ["deepseek-chat"],
+    });
+    expect(onDisk.llm.defaultProvider).toBe("deepseek");
+    expect(onDisk.llm.defaultModel).toBe("deepseek-chat");
+    // 补全结果写回 providers 后不再落旧格式字段
+    expect(onDisk.llm.apiKey).toBeUndefined();
+    expect(onDisk.llm.baseUrl).toBeUndefined();
+    expect(onDisk.llm.model).toBeUndefined();
+  });
+});
+
+/**
+ * 写入测试用的两级配置：全局层 openai，项目层 deepseek（项目层优先）
+ * @returns {{ globalPath: string; projectPath: string }} 两级配置文件路径
+ */
+function writeLayeredProviderConfig(): {
+  globalPath: string;
+  projectPath: string;
+} {
+  const globalPath = join(dir, "global.json");
+  const projectPath = join(dir, "project.json");
+  writeFileSync(
+    globalPath,
+    JSON.stringify({
+      llm: {
+        providers: {
+          openai: {
+            baseUrl: "https://api.openai.com/v1",
+            apiKey: "sk-oa",
+            models: ["gpt-4o"],
+          },
+        },
+        defaultProvider: "openai",
+        defaultModel: "gpt-4o",
+      },
+    }),
+  );
+  writeFileSync(
+    projectPath,
+    JSON.stringify({
+      llm: {
+        providers: {
+          deepseek: {
+            baseUrl: "https://old.example.com/v1",
+            apiKey: "sk-old",
+            models: ["deepseek-chat"],
+          },
+        },
+        defaultProvider: "deepseek",
+        defaultModel: "deepseek-chat",
+      },
+    }),
+  );
+  return { globalPath, projectPath };
+}
+
+describe("配置保存的分层处理", () => {
+  it("项目层 Provider 的修改写回项目文件，不复制到全局层", async () => {
+    const { globalPath, projectPath } = writeLayeredProviderConfig();
+    const channels = createMockChannels();
+    const registry = loadLlmProviderRegistry(
+      channels,
+      globalPath,
+      projectPath,
+    );
+    expect(registry).toBeDefined();
+    const snapshot = registry!.getConfig();
+    snapshot.providers.deepseek = {
+      ...snapshot.providers.deepseek,
+      baseUrl: "https://new.example.com/v1",
+      apiKey: "sk-new",
+    };
+
+    saveProviderRegistry(
+      new ProviderRegistry(snapshot),
+      channels,
+      globalPath,
+      projectPath,
+    );
+
+    // 项目层已包含的 Provider 不复制到全局层，避免项目密钥进入用户级配置
+    const globalOnDisk = JSON.parse(readFileSync(globalPath, "utf-8"));
+    expect(globalOnDisk.llm.providers.deepseek).toBeUndefined();
+    expect(globalOnDisk.llm.providers.openai).toBeDefined();
+    const projectOnDisk = JSON.parse(readFileSync(projectPath, "utf-8"));
+    expect(projectOnDisk.llm.providers.deepseek.baseUrl).toBe(
+      "https://new.example.com/v1",
+    );
+    expect(projectOnDisk.llm.providers.deepseek.apiKey).toBe("sk-new");
+
+    const reloaded = await loadLlmConfig(channels, globalPath, projectPath);
+    expect(reloaded.baseUrl).toBe("https://new.example.com/v1");
+    expect(reloaded.apiKey).toBe("sk-new");
+  });
+
+  it("删除项目层 Provider 后写回项目文件，不会从项目层复活", () => {
+    const { globalPath, projectPath } = writeLayeredProviderConfig();
+    const channels = createMockChannels();
+    const registry = loadLlmProviderRegistry(
+      channels,
+      globalPath,
+      projectPath,
+    );
+    expect(registry).toBeDefined();
+    const snapshot = registry!.getConfig();
+    delete snapshot.providers.deepseek;
+
+    saveProviderRegistry(
+      new ProviderRegistry(snapshot),
+      channels,
+      globalPath,
+      projectPath,
+    );
+
+    const projectOnDisk = JSON.parse(readFileSync(projectPath, "utf-8"));
+    expect(projectOnDisk.llm.providers.deepseek).toBeUndefined();
+    // 删除后默认项同步校正到仍存在的 Provider
+    expect(projectOnDisk.llm.defaultProvider).toBe("openai");
+    expect(projectOnDisk.llm.defaultModel).toBe("gpt-4o");
+
+    const reloadedRegistry = loadLlmProviderRegistry(
+      channels,
+      globalPath,
+      projectPath,
+    );
+    expect(reloadedRegistry?.getProviderNames()).toEqual(["openai"]);
   });
 });
