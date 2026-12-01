@@ -19,6 +19,7 @@ import { runReplConversation } from "./repl/repl";
  * @param {ThinkingLevel | undefined} thinkingLevel - 初始思考档位，未指定时回退配置默认
  * @param {SessionChannels} channels - 会话通道集合
  * @param {ProviderRegistry} [providerRegistry] - 多 provider 注册表（提供 /model 切换）
+ * @param {LlmConfig} [baseLlmConfig] - 与 provider 无关的顶层配置（切换模型时的回退基线）
  * @returns {Promise<void>}
  */
 export async function runReplChat(
@@ -26,6 +27,7 @@ export async function runReplChat(
   thinkingLevel: ThinkingLevel | undefined,
   channels: SessionChannels,
   providerRegistry?: ProviderRegistry,
+  baseLlmConfig?: LlmConfig,
 ): Promise<void> {
   await runReplConversation({
     llmConfig,
@@ -34,5 +36,6 @@ export async function runReplChat(
     mcpEnabled: false,
     channels,
     providerRegistry,
+    baseLlmConfig,
   });
 }

@@ -15,7 +15,10 @@ import type { ModelSwitcher } from "./repl/slash-commands";
 interface CreateModelSwitcherOptions {
   /** provider 注册表（已按项目 + 全局配置归一化） */
   registry: ProviderRegistry;
-  /** 启动时装载的基础配置：provider 级字段缺省时回退到这里 */
+  /**
+   * 与 provider 无关的顶层配置：provider 级字段缺省时回退到这里。
+   * 必须是 loadLlmRuntimeConfig 返回的 baseLlmConfig，不能传已合并默认 provider 字段的会话配置
+   */
   baseLlmConfig: LlmConfig;
   /** 当前会话：切换后原地更新其 LLM 配置 */
   session: ConversationSession;

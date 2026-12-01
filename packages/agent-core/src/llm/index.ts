@@ -5,8 +5,10 @@
 export {
   loadLlmConfig,
   loadLlmProviderRegistry,
+  loadLlmRuntimeConfig,
   saveProviderRegistry,
 } from "./config";
+export type { LlmRuntimeConfig } from "./config";
 export { streamResponse } from "./client";
 export {
   runProviderWizard,

@@ -1,7 +1,6 @@
 import type { Command } from "commander";
 import {
-  loadLlmConfig,
-  loadLlmProviderRegistry,
+  loadLlmRuntimeConfig,
   parseThinkingLevel,
   THINKING_LEVELS,
 } from "@tanyueran/agent-core";
@@ -33,7 +32,9 @@ export async function runChatAction(
   const thinkingLevel = parseThinkingLevel(chatOptions.think);
   // 会话通道：终端输入、输出与交互提示的实现（core 只依赖接口）
   const channels = createCliChannels();
-  const llmConfig = await loadLlmConfig(channels);
+  // 一次读取同时得到会话配置、多 provider 注册表与切换基线，避免重复读盘与重复告警
+  const runtime = await loadLlmRuntimeConfig(channels);
+  const llmConfig = runtime.llmConfig;
   const questionText = questionSegments.join(" ").trim();
   if (questionText) {
     await runOneShotChat({
@@ -45,8 +46,13 @@ export async function runChatAction(
     return;
   }
   // 多轮对话才需要模型切换能力：单次问答不装载注册表
-  const providerRegistry = loadLlmProviderRegistry(channels);
-  await runReplChat(llmConfig, thinkingLevel, channels, providerRegistry);
+  await runReplChat(
+    llmConfig,
+    thinkingLevel,
+    channels,
+    runtime.registry,
+    runtime.baseLlmConfig,
+  );
 }
 
 /**

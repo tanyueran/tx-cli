@@ -158,6 +158,11 @@ export interface ReplConversationOptions {
   channels: SessionChannels;
   /** 多 provider 注册表：装配后 REPL 内可通过 /model 切换（缺省不提供切换入口） */
   providerRegistry?: ProviderRegistry;
+  /**
+   * 与 provider 无关的顶层配置：/model 切换时作为回退基线，
+   * 避免把启动时默认 provider 的思考风格与单价带到其他 provider（缺省沿用 llmConfig）
+   */
+  baseLlmConfig?: LlmConfig;
 }
 
 /**
@@ -179,7 +184,7 @@ export async function runReplConversation(
   const modelSwitcher = options.providerRegistry
     ? createModelSwitcher({
         registry: options.providerRegistry,
-        baseLlmConfig: options.llmConfig,
+        baseLlmConfig: options.baseLlmConfig ?? options.llmConfig,
         session,
         channels: options.channels,
       })

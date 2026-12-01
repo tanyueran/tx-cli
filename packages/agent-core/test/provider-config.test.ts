@@ -1,10 +1,11 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   loadLlmConfig,
   loadLlmProviderRegistry,
+  loadLlmRuntimeConfig,
   saveProviderRegistry,
 } from "@tanyueran/agent-core/llm/config";
 import {
@@ -12,6 +13,7 @@ import {
   migrateLlmConfig,
   normalizeMultiProviderConfig,
 } from "@tanyueran/agent-core/llm/provider-config";
+import { resolveLlmConfig } from "@tanyueran/agent-core/llm/provider-registry";
 import { createMockChannels } from "./helpers/mock-channels";
 
 /** 测试用临时目录 */
@@ -284,7 +286,7 @@ describe("saveProviderRegistry", () => {
     expect(registry).toBeDefined();
     registry!.switchTo("deepseek", "deepseek-reasoner");
 
-    saveProviderRegistry(registry!, channels, globalPath);
+    saveProviderRegistry(registry!, channels, globalPath, join(dir, "none.json"));
 
     const onDisk = JSON.parse(readFileSync(globalPath, "utf-8"));
     expect(onDisk.llm).toEqual({
@@ -300,5 +302,197 @@ describe("saveProviderRegistry", () => {
       defaultModel: "deepseek-reasoner",
     });
     expect(channels.output.texts.join("\n")).toContain("模型配置已保存到");
+  });
+
+  it("项目层声明默认项时同步写入，避免下次启动被项目配置覆盖", async () => {
+    const globalPath = join(dir, "global.json");
+    const projectPath = join(dir, "project.json");
+    writeFileSync(
+      globalPath,
+      JSON.stringify({
+        llm: {
+          providers: {
+            openai: {
+              baseUrl: "https://api.openai.com/v1",
+              apiKey: "sk-oa",
+              models: ["gpt-4o"],
+            },
+            deepseek: {
+              baseUrl: "https://api.deepseek.com/v1",
+              apiKey: "sk-ds",
+              models: ["deepseek-chat"],
+            },
+          },
+          defaultProvider: "openai",
+          defaultModel: "gpt-4o",
+        },
+      }),
+    );
+    writeFileSync(
+      projectPath,
+      JSON.stringify({ llm: { defaultModel: "project-only-model" } }),
+    );
+    const channels = createMockChannels();
+    const registry = loadLlmProviderRegistry(channels, globalPath, projectPath);
+    expect(registry).toBeDefined();
+    registry!.switchTo("deepseek", "deepseek-chat");
+
+    saveProviderRegistry(registry!, channels, globalPath, projectPath);
+
+    // 项目层默认项被同步覆盖，否则下次启动仍会回退到 project-only-model
+    const projectOnDisk = JSON.parse(readFileSync(projectPath, "utf-8"));
+    expect(projectOnDisk.llm.defaultProvider).toBe("deepseek");
+    expect(projectOnDisk.llm.defaultModel).toBe("deepseek-chat");
+
+    const reloaded = await loadLlmConfig(channels, globalPath, projectPath);
+    expect(reloaded.apiKey).toBe("sk-ds");
+    expect(reloaded.baseUrl).toBe("https://api.deepseek.com/v1");
+    expect(reloaded.model).toBe("deepseek-chat");
+  });
+
+  it("项目层未声明默认项时不写入项目文件", () => {
+    const globalPath = join(dir, "global.json");
+    const projectPath = join(dir, "project.json");
+    writeFileSync(
+      globalPath,
+      JSON.stringify({
+        llm: {
+          providers: {
+            openai: {
+              baseUrl: "https://api.openai.com/v1",
+              apiKey: "sk-oa",
+              models: ["gpt-4o"],
+            },
+          },
+          defaultProvider: "openai",
+          defaultModel: "gpt-4o",
+        },
+      }),
+    );
+    writeFileSync(
+      projectPath,
+      JSON.stringify({ llm: { thinkingLevel: "low" } }),
+    );
+    const channels = createMockChannels();
+    const registry = loadLlmProviderRegistry(channels, globalPath, projectPath);
+    expect(registry).toBeDefined();
+    registry!.switchTo("openai", "gpt-4o");
+
+    saveProviderRegistry(registry!, channels, globalPath, projectPath);
+
+    const projectOnDisk = JSON.parse(readFileSync(projectPath, "utf-8"));
+    expect(projectOnDisk.llm).toEqual({ thinkingLevel: "low" });
+    expect(existsSync(globalPath)).toBe(true);
+  });
+});
+
+describe("loadLlmRuntimeConfig 切换基线", () => {
+  it("切换基线只含顶层配置，不携带默认 Provider 的思考风格与单价", async () => {
+    const globalPath = join(dir, "global.json");
+    writeFileSync(
+      globalPath,
+      JSON.stringify({
+        llm: {
+          providers: {
+            deepseek: {
+              baseUrl: "https://api.deepseek.com/v1",
+              apiKey: "sk-ds",
+              models: ["deepseek-chat"],
+              thinkingStyle: "none",
+              pricing: { inputPerMillion: 1, outputPerMillion: 2 },
+            },
+            openai: {
+              baseUrl: "https://api.openai.com/v1",
+              apiKey: "sk-oa",
+              models: ["gpt-4o"],
+            },
+          },
+          defaultProvider: "deepseek",
+          defaultModel: "deepseek-chat",
+        },
+      }),
+    );
+
+    const runtime = await loadLlmRuntimeConfig(
+      createMockChannels(),
+      globalPath,
+      join(dir, "none.json"),
+    );
+
+    // 会话配置沿用默认 provider 的私有字段
+    expect(runtime.llmConfig.thinkingStyle).toBe("none");
+    expect(runtime.llmConfig.pricing).toEqual({
+      inputPerMillion: 1,
+      outputPerMillion: 2,
+    });
+    // 切换基线只保留顶层字段，不携带 deepseek 的私有配置
+    expect(runtime.baseLlmConfig.thinkingStyle).toBeUndefined();
+    expect(runtime.baseLlmConfig.pricing).toBeUndefined();
+
+    const next = resolveLlmConfig(
+      runtime.baseLlmConfig,
+      runtime.registry!,
+      "openai",
+      "gpt-4o",
+    );
+    expect(next.baseUrl).toBe("https://api.openai.com/v1");
+    expect(next.apiKey).toBe("sk-oa");
+    expect(next.thinkingStyle).toBeUndefined();
+    expect(next.pricing).toBeUndefined();
+  });
+
+  it("顶层配置仍作为切换回退基线保留", async () => {
+    const globalPath = join(dir, "global.json");
+    writeFileSync(
+      globalPath,
+      JSON.stringify({
+        llm: {
+          providers: {
+            deepseek: {
+              baseUrl: "https://api.deepseek.com/v1",
+              apiKey: "sk-ds",
+              models: ["deepseek-chat"],
+              thinkingStyle: "none",
+            },
+            openai: {
+              baseUrl: "https://api.openai.com/v1",
+              apiKey: "sk-oa",
+              models: ["gpt-4o"],
+            },
+          },
+          defaultProvider: "deepseek",
+          defaultModel: "deepseek-chat",
+          thinkingStyle: "reasoning_effort",
+          thinkingEffortMap: { low: "minimal" },
+          pricing: { inputPerMillion: 3, outputPerMillion: 4 },
+        },
+      }),
+    );
+
+    const runtime = await loadLlmRuntimeConfig(
+      createMockChannels(),
+      globalPath,
+      join(dir, "none.json"),
+    );
+
+    // provider 级配置覆盖顶层：会话使用 none
+    expect(runtime.llmConfig.thinkingStyle).toBe("none");
+    // 切换基线保留顶层配置
+    expect(runtime.baseLlmConfig.thinkingStyle).toBe("reasoning_effort");
+    expect(runtime.baseLlmConfig.thinkingEffortMap).toEqual({ low: "minimal" });
+    expect(runtime.baseLlmConfig.pricing).toEqual({
+      inputPerMillion: 3,
+      outputPerMillion: 4,
+    });
+
+    const next = resolveLlmConfig(
+      runtime.baseLlmConfig,
+      runtime.registry!,
+      "openai",
+      "gpt-4o",
+    );
+    expect(next.thinkingStyle).toBe("reasoning_effort");
+    expect(next.thinkingEffortMap).toEqual({ low: "minimal" });
+    expect(next.pricing).toEqual({ inputPerMillion: 3, outputPerMillion: 4 });
   });
 });

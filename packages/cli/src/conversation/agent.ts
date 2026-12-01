@@ -27,6 +27,8 @@ interface ReplAgentOptions {
   channels: SessionChannels;
   /** 多 provider 注册表（提供 /model 切换） */
   providerRegistry?: ProviderRegistry;
+  /** 与 provider 无关的顶层配置（切换模型时的回退基线） */
+  baseLlmConfig?: LlmConfig;
 }
 
 /**
@@ -41,6 +43,7 @@ export async function runReplAgent({
   cliSandboxOptions,
   channels,
   providerRegistry,
+  baseLlmConfig,
 }: ReplAgentOptions): Promise<void> {
   await runReplConversation({
     llmConfig,
@@ -50,5 +53,6 @@ export async function runReplAgent({
     cliSandboxOptions,
     channels,
     providerRegistry,
+    baseLlmConfig,
   });
 }

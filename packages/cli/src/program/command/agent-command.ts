@@ -1,8 +1,7 @@
 import { Option } from "commander";
 import type { Command } from "commander";
 import {
-  loadLlmConfig,
-  loadLlmProviderRegistry,
+  loadLlmRuntimeConfig,
   parseThinkingLevel,
   THINKING_LEVELS,
 } from "@tanyueran/agent-core";
@@ -83,7 +82,9 @@ export async function runAgentAction(
   const cliSandboxOptions = buildSandboxOptions(agentOptions);
   // 会话通道：终端输入、输出与交互提示的实现（core 只依赖接口）
   const channels = createCliChannels();
-  const llmConfig = await loadLlmConfig(channels);
+  // 一次读取同时得到会话配置、多 provider 注册表与切换基线，避免重复读盘与重复告警
+  const runtime = await loadLlmRuntimeConfig(channels);
+  const llmConfig = runtime.llmConfig;
   // commander 的 --no-mcp 取反约定：显式传入时 agentOptions.mcp 为 false，缺省为 true
   const mcpEnabled = agentOptions.mcp !== false;
   const taskText = taskSegments.join(" ").trim();
@@ -99,14 +100,14 @@ export async function runAgentAction(
     return;
   }
   // 多轮任务模式才提供 /model：单次执行不装载注册表
-  const providerRegistry = loadLlmProviderRegistry(channels);
   await runReplAgent({
     llmConfig,
     thinkingLevel,
     mcpEnabled,
     cliSandboxOptions,
     channels,
-    providerRegistry,
+    providerRegistry: runtime.registry,
+    baseLlmConfig: runtime.baseLlmConfig,
   });
 }
 

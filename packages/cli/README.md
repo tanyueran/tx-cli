@@ -163,7 +163,7 @@ tx-cli config
 - 工具调用默认开启：内置 `read_file`、`list_dir`、`glob`、`grep`、`web_search`、`web_fetch` 等只读固定工具集，可读取检索本地文件、联网搜索与抓取网页（`web_fetch` 仅支持公网 http/https、禁止内网地址，长页面可用 `offset` 续读；只读语义由代码强制：固定不装配 bash、MCP 与写侧工具，创建或修改文件请用 `agent`）
 - 支持技能（skills）：自动扫描 `~/.tx-cli/skills` 与 `./.tx-cli/skills` 中的 `SKILL.md` 技能手册，多轮对话可用 `/skills` 查看清单
 - 思考档位 `--think off|low|medium|high`（兜底 `low`），多轮对话可用 `/think` 随时切换
-- 多模型切换：多轮对话可用 `/model` 查看当前 Provider/Model 与全部可选组合，`/model <provider> <model>` 或 `/model <model>` 切换（切换结果持久化到 `~/.tx-cli/config.json`）
+- 多模型切换：多轮对话可用 `/model` 查看当前 Provider/Model 与全部可选组合，`/model <provider> <model>` 或 `/model <model>` 切换（切换结果持久化到 `~/.tx-cli/config.json`；项目配置声明了默认项时会同步更新项目配置文件，避免下次启动被覆盖）
 - 会话管理：多轮对话可用 `/clear` 清空历史与累计用量重新开始，`/export` 将当前会话导出为 Markdown 存档（写入当前目录）
 - 上下文自动压缩：配置 `llm.context.maxContextTokens` 后，历史接近阈值时自动把早期轮次摘要压缩，长会话不再撑爆上下文（`chat` / `agent` 共用，单次与多轮均生效）
 - 走 Responses API 无状态模式，多轮历史由本地维护；不支持 MCP，需要接入外部工具请用 `agent`
