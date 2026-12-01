@@ -1,6 +1,7 @@
 import type { Command } from "commander";
 import {
   loadLlmConfig,
+  loadLlmProviderRegistry,
   parseThinkingLevel,
   THINKING_LEVELS,
 } from "@tanyueran/agent-core";
@@ -43,7 +44,9 @@ export async function runChatAction(
     });
     return;
   }
-  await runReplChat(llmConfig, thinkingLevel, channels);
+  // 多轮对话才需要模型切换能力：单次问答不装载注册表
+  const providerRegistry = loadLlmProviderRegistry(channels);
+  await runReplChat(llmConfig, thinkingLevel, channels, providerRegistry);
 }
 
 /**

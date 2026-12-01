@@ -2,6 +2,7 @@ import { Option } from "commander";
 import type { Command } from "commander";
 import {
   loadLlmConfig,
+  loadLlmProviderRegistry,
   parseThinkingLevel,
   THINKING_LEVELS,
 } from "@tanyueran/agent-core";
@@ -97,12 +98,15 @@ export async function runAgentAction(
     });
     return;
   }
+  // 多轮任务模式才提供 /model：单次执行不装载注册表
+  const providerRegistry = loadLlmProviderRegistry(channels);
   await runReplAgent({
     llmConfig,
     thinkingLevel,
     mcpEnabled,
     cliSandboxOptions,
     channels,
+    providerRegistry,
   });
 }
 

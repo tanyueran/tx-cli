@@ -96,6 +96,8 @@ packages/
 │   │   ├── utils/             #   与业务无关的工具：glob 编译、路径匹配、命令切分、shell 引号
 │   │   └── types.ts           #   领域类型与 Provider / Approver 接口
 │   ├── llm/                   # LLM 接入：client、config / config-wizard 配置向导、
+│   │                          #   provider-config（多 Provider 归一与旧格式迁移）、
+│   │                          #   provider-registry（查询 / 切换 / 请求解析）、
 │   │                          #   thinking 适配（含档位解析）、context（压缩配置归一）、
 │   │                          #   usage 用量计算与费用估算（纯计算，不含终端表格渲染）
 │   ├── mcp/                   # MCP：config 解析（stdio / http 传输）、manager 连接管理、
@@ -480,7 +482,7 @@ bash（exec，串行）、read_file / list_dir / glob / grep（fs.read，规则�
 
 | 段            | 职责                                   | 解析模块                     |
 | ------------ | ------------------------------------ | ------------------------ |
-| `llm`        | 模型接入（baseURL、apiKey、thinkingLevel 等） | `core/llm/config.ts`     |
+| `llm`        | 模型接入：单 Provider 旧格式（自动迁移）或 `providers` 多 Provider + 默认项、思考配置、context、pricing | `core/llm/config.ts`     |
 | `mcpServers` | MCP 服务器（stdio/http）                  | `core/mcp/config.ts`     |
 | `mcp.rules`  | MCP 工具专属规则（allow/ask/deny，规则名可省略 `mcp__` 前缀） | `core/sandbox/config/load.ts` |
 | `sandbox`    | 沙箱（档位/策略/规则/文件系统/网络/bash）            | `core/sandbox/config/load.ts` |
@@ -488,6 +490,8 @@ bash（exec，串行）、read_file / list_dir / glob / grep（fs.read，规则�
 辅助文件：`~/.tx-cli/sandbox-audit.jsonl`（沙箱审计日志）；「始终允许」授权落项目空间 `<cwd>/.tx-cli/config.json`（结构与全局配置同构，装配时加载 `sandbox.rules` 与 `mcp.rules` 并提示）；技能目录为 `~/.tx-cli/skills` 与 `./.tx-cli/skills`。
 
 配置解析遵循统一范式：坏项跳过 + 中文警告（失败隔离），不中断会话。
+
+**多 Provider**：`llm.providers` 以名称保存各服务的 `baseUrl` / `apiKey` / `models`（可选 `thinkingStyle` / `thinkingEffortMap` / `pricing`），`llm.defaultProvider` / `llm.defaultModel` 决定默认组合。`core/llm/provider-config.ts` 负责归一化与旧单 Provider 字段自动迁移，`core/llm/provider-registry.ts` 的 `ProviderRegistry` 提供查询、`switchTo`、`listAll` 与请求解析；`ConversationSession.switchModel` 原地更新会话配置使主会话与子 Agent 同步生效。CLI 的 `config` 命令（Provider 管理向导）与 REPL `/model` 切换均复用这套 core API，桌面端与云端无需通过 CLI。
 
 ## 扩展点
 

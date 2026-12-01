@@ -6,6 +6,7 @@
 import { CHAT_MODE_CONFIG } from "@tanyueran/agent-core";
 import type {
   LlmConfig,
+  ProviderRegistry,
   SessionChannels,
   ThinkingLevel,
 } from "@tanyueran/agent-core";
@@ -17,12 +18,14 @@ import { runReplConversation } from "./repl/repl";
  * @param {LlmConfig} llmConfig - LLM 接入配置
  * @param {ThinkingLevel | undefined} thinkingLevel - 初始思考档位，未指定时回退配置默认
  * @param {SessionChannels} channels - 会话通道集合
+ * @param {ProviderRegistry} [providerRegistry] - 多 provider 注册表（提供 /model 切换）
  * @returns {Promise<void>}
  */
 export async function runReplChat(
   llmConfig: LlmConfig,
   thinkingLevel: ThinkingLevel | undefined,
   channels: SessionChannels,
+  providerRegistry?: ProviderRegistry,
 ): Promise<void> {
   await runReplConversation({
     llmConfig,
@@ -30,5 +33,6 @@ export async function runReplChat(
     thinkingLevel,
     mcpEnabled: false,
     channels,
+    providerRegistry,
   });
 }

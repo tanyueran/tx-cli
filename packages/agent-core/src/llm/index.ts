@@ -2,8 +2,31 @@
  * core/llm 模块的桶导出：对外统一入口
  * 说明：模块内部文件互相引用时，仍直接走具体文件
  */
-export { loadLlmConfig } from "./config";
+export {
+  loadLlmConfig,
+  loadLlmProviderRegistry,
+  saveProviderRegistry,
+} from "./config";
 export { streamResponse } from "./client";
+export {
+  runProviderWizard,
+  runSetupWizard,
+  selectProviderModel,
+} from "./config-wizard";
+export {
+  ProviderRegistry,
+  createRequestFromRegistry,
+  resolveLlmConfig,
+} from "./provider-registry";
+export type { ProviderRequest, ResolvedProvider } from "./provider-registry";
+export {
+  inferProviderName,
+  mergeProviderRecords,
+  migrateLlmConfig,
+  normalizeMultiProviderConfig,
+  normalizeProviderConfig,
+} from "./provider-config";
+export type { ProviderConfigSource } from "./provider-config";
 export {
   DEFAULT_COMPACT_RATIO,
   DEFAULT_KEEP_RECENT_TURNS,
@@ -40,6 +63,8 @@ export type {
   LlmConfig,
   LlmContextConfig,
   LlmPricing,
+  MultiProviderConfig,
+  ProviderConfig,
   ResponseHistoryItem,
   ThinkingLevel,
   ThinkingStyle,

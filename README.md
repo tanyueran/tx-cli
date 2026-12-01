@@ -67,7 +67,7 @@ pnpm dev --help
 - [x] 四包 monorepo 拆分与包边界收口
 - [x] `chat` / `agent` 双模式（工具调用、思考档位、子 Agent、上下文压缩、用量统计）
 - [x] 三档沙箱与审批策略、MCP 接入、技能系统
-- [ ] 多模型 / 多 Provider 配置（Phase 4）
+- [x] 多模型 / 多 Provider 配置（Phase 4：`tx-cli config` 管理 Provider，多轮对话 `/model` 切换）
 - [ ] Electron 桌面端（Phase 5）
 - [ ] 云端 Agent 服务（Phase 6）
 - [ ] REPL 正文 Markdown 渲染

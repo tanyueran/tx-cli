@@ -20,6 +20,39 @@ export interface LlmConfig {
   context?: LlmContextConfig;
 }
 
+/** 单个 Provider 配置：一个 OpenAI 兼容服务端点及其可用模型 */
+export interface ProviderConfig {
+  /** API 基础地址，如 https://api.deepseek.com/v1 */
+  baseUrl: string;
+  /** API 密钥 */
+  apiKey: string;
+  /** 该 provider 下可用的模型列表 */
+  models: string[];
+  /** 思考风格（可选，覆盖按 baseUrl 的自动推断） */
+  thinkingStyle?: ThinkingStyle;
+  /** 思考档位映射（可选，覆盖内置映射） */
+  thinkingEffortMap?: Partial<Record<ThinkingLevel, string>>;
+  /** 计费配置（可选）：未配置时只统计 token，不估算费用 */
+  pricing?: {
+    /** 输入 token 每百万单价 */
+    inputPerMillion: number;
+    /** 输出 token 每百万单价 */
+    outputPerMillion: number;
+    /** 币种符号，缺省 ¥ */
+    currency?: string;
+  };
+}
+
+/** 多 Provider 配置：providers 以名称为 key，并记录全局默认 provider 与模型 */
+export interface MultiProviderConfig {
+  /** 各 provider 配置，key 为 provider 名称 */
+  providers: Record<string, ProviderConfig>;
+  /** 默认 provider 名称 */
+  defaultProvider: string;
+  /** 默认模型 */
+  defaultModel: string;
+}
+
 /**
  * 上下文自动压缩配置
  * OpenAI 兼容端点不返回模型上下文窗口元数据，因此窗口上限需显式配置；

@@ -39,6 +39,7 @@ Commands:
   server [options]                            启动一个本地HTTP服务器
   git-rename <old-model-url> <new-model-url>  git重命名模块
   commit-fix <message...>                     根据 ones 信息生成 fix(#id): title 格式并提交
+  config                                      管理大模型 Provider 与默认模型
   chat [options] [question...]                与大模型轻量只读问答：单次问答或多轮对话
   agent [options] [task...]                   让 AI Agent 执行任务：单次执行或多轮任务模式
   help [command]                              display help for command
@@ -141,6 +142,19 @@ tx-cli git-rename src/user/user.ts src/user/User.ts
 tx-cli commit-fix "#532311 优化属性设置 https://ones.x.cn/abc"
 ```
 
+### `config`
+
+交互式管理大模型 Provider 与默认模型，支持配置多个 OpenAI 兼容服务并在会话中切换。
+
+- 菜单操作：添加 / 编辑 / 删除 Provider，设置默认 Provider/Model，查看当前配置
+- 每个 Provider 保存 `baseUrl`、`apiKey` 与模型列表，可选配置思考风格、档位映射与单价
+- 结果写入 `~/.tx-cli/config.json` 的 `llm.providers` 段；旧格式单 Provider 配置（`llm.baseUrl` / `llm.apiKey` / `llm.model`）会自动迁移，无需手动改写
+- 项目级 `<cwd>/.tx-cli/config.json` 可覆盖全局同名 Provider；多轮对话中可用 `/model` 切换默认值
+
+```bash
+tx-cli config
+```
+
 ### `chat [question...]`
 
 与大模型轻量只读问答，接入支持 Responses API 的 OpenAI 兼容接口。
@@ -149,6 +163,7 @@ tx-cli commit-fix "#532311 优化属性设置 https://ones.x.cn/abc"
 - 工具调用默认开启：内置 `read_file`、`list_dir`、`glob`、`grep`、`web_search`、`web_fetch` 等只读固定工具集，可读取检索本地文件、联网搜索与抓取网页（`web_fetch` 仅支持公网 http/https、禁止内网地址，长页面可用 `offset` 续读；只读语义由代码强制：固定不装配 bash、MCP 与写侧工具，创建或修改文件请用 `agent`）
 - 支持技能（skills）：自动扫描 `~/.tx-cli/skills` 与 `./.tx-cli/skills` 中的 `SKILL.md` 技能手册，多轮对话可用 `/skills` 查看清单
 - 思考档位 `--think off|low|medium|high`（兜底 `low`），多轮对话可用 `/think` 随时切换
+- 多模型切换：多轮对话可用 `/model` 查看当前 Provider/Model 与全部可选组合，`/model <provider> <model>` 或 `/model <model>` 切换（切换结果持久化到 `~/.tx-cli/config.json`）
 - 会话管理：多轮对话可用 `/clear` 清空历史与累计用量重新开始，`/export` 将当前会话导出为 Markdown 存档（写入当前目录）
 - 上下文自动压缩：配置 `llm.context.maxContextTokens` 后，历史接近阈值时自动把早期轮次摘要压缩，长会话不再撑爆上下文（`chat` / `agent` 共用，单次与多轮均生效）
 - 走 Responses API 无状态模式，多轮历史由本地维护；不支持 MCP，需要接入外部工具请用 `agent`
@@ -165,7 +180,7 @@ tx-cli chat --think high "证明这道题"
 tx-cli chat
 ```
 
-首次使用需配置 `apiKey` / `baseUrl` / `model`（交互式引导或写入 `~/.tx-cli/config.json`）。深度思考协议适配、`llm` 段配置与分层合并等细节见 [chat 命令详解](https://github.com/tanyueran/tx-cli/blob/main/docs/CHAT.md)。
+首次使用需配置 `apiKey` / `baseUrl` / `model`（交互式引导、`tx-cli config` 管理多 Provider，或写入 `~/.tx-cli/config.json`）。深度思考协议适配、`llm` 段配置与分层合并等细节见 [chat 命令详解](https://github.com/tanyueran/tx-cli/blob/main/docs/CHAT.md)。
 
 > 在克隆仓库中运行 `chat` / `agent` 前，请先审查 `.tx-cli/config.json`：项目配置会影响模型服务地址、MCP 服务器和部分沙箱实现选项。
 
@@ -173,7 +188,7 @@ tx-cli chat
 
 让 AI Agent 执行任务（对标 Codex CLI / Claude Code 的执行模式）：在 `chat` 的只读工具集之外装配 `write_file` / `edit_file`、`write_todos` 与子 Agent 工具，按需装配 `bash`（受沙箱与审批管控）并接入 MCP 服务器。
 
-- 传入任务：单次执行，完成后退出；不传参数（或纯空白，如 `tx-cli agent ""`）：进入多轮任务模式（支持 `/think`、`/skill`、`/skills`、`/clear`、`/export`、`/todos`、`/permissions`、`/help` 内联命令）
+- 传入任务：单次执行，完成后退出；不传参数（或纯空白，如 `tx-cli agent ""`）：进入多轮任务模式（支持 `/think`、`/model`、`/skill`、`/skills`、`/clear`、`/export`、`/todos`、`/permissions`、`/help` 内联命令）
 - 任务清单：对 3 步以上的任务，模型会先用 `write_todos` 建立清单并随进度更新
 - 单轮任务的工具调用轮数上限为 40 轮（chat 为 8 轮），达到上限后基于已有信息直接作答
 - 子 Agent：装配 `delegate_task` / `task_status` / `task_stop`，把边界清晰、过程会产生大量无关输出的子任务交给独立上下文的子 Agent，中间过程不进入主会话；默认同步等待结论，多轮模式可用 `background=true` 后台执行（最多 3 个并发），完成后自动注入结果

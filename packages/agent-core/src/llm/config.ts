@@ -7,6 +7,11 @@ import {
 import { mergeRecords } from "@tanyueran/agent-common";
 import type { SessionChannels } from "../channels";
 import { runSetupWizard } from "./config-wizard";
+import {
+  mergeProviderRecords,
+  migrateLlmConfig,
+} from "./provider-config";
+import { ProviderRegistry } from "./provider-registry";
 import { parseThinkingLevel, parseThinkingStyle } from "./thinking";
 import type {
   LlmConfig,
@@ -16,9 +21,30 @@ import type {
   ThinkingStyle,
 } from "./types";
 
+/** llm 段配置：旧格式单 provider 字段与新格式多 provider 字段并存 */
+type LlmSection = Partial<LlmConfig> & {
+  /** 新格式：多 provider 配置段（原始值，由 provider-config 归一化） */
+  providers?: unknown;
+  /** 新格式：默认 provider 名称 */
+  defaultProvider?: string;
+  /** 新格式：默认模型 */
+  defaultModel?: string;
+};
+
 /** 配置文件结构：llm 段存放大模型接入配置，其余段位预留给后续功能 */
 interface LlmFileConfig {
-  llm?: Partial<LlmConfig>;
+  llm?: LlmSection;
+}
+
+/**
+ * 把未知值收窄为普通对象：配置段缺失或类型非法时返回空对象
+ * @param {unknown} value - 待收窄的值
+ * @returns {Record<string, unknown>} 普通对象（非法时为空对象）
+ */
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
 }
 
 /**
@@ -49,7 +75,7 @@ function readLlmFileConfig(
   return {
     llm:
       typeof llm === "object" && llm !== null && !Array.isArray(llm)
-        ? (llm as Partial<LlmConfig>)
+        ? (llm as LlmSection)
         : undefined,
   };
 }
@@ -160,13 +186,13 @@ function mergeContextConfig(
  * @param {string} globalPath - 全局配置文件路径
  * @param {string | undefined} projectPath - 项目配置文件路径（缺省跳过项目层）
  * @param {SessionChannels} channels - 会话通道集合
- * @returns {Partial<LlmConfig>} 解析结果，任一项都可能为空
+ * @returns {LlmSection} 解析结果，任一项都可能为空
  */
 function resolveConfigFromSources(
   globalPath: string,
   projectPath: string | undefined,
   channels: SessionChannels,
-): Partial<LlmConfig> {
+): LlmSection {
   const globalLlm = readLlmFileConfig(globalPath, channels).llm;
   const projectLlm = projectPath
     ? readLlmFileConfig(projectPath, channels).llm
@@ -177,6 +203,17 @@ function resolveConfigFromSources(
     baseUrl:
       normalizeText(projectLlm?.baseUrl) ?? normalizeText(globalLlm?.baseUrl),
     model: normalizeText(projectLlm?.model) ?? normalizeText(globalLlm?.model),
+    // 多 provider 配置：同名 provider 由项目层整体覆盖，默认项项目优先
+    providers: mergeProviderRecords(
+      globalLlm?.providers,
+      projectLlm?.providers,
+    ),
+    defaultProvider:
+      normalizeText(projectLlm?.defaultProvider) ??
+      normalizeText(globalLlm?.defaultProvider),
+    defaultModel:
+      normalizeText(projectLlm?.defaultModel) ??
+      normalizeText(globalLlm?.defaultModel),
     thinkingLevel: (projectLlm?.thinkingLevel ?? globalLlm?.thinkingLevel) as
       | ThinkingLevel
       | undefined,
@@ -202,20 +239,57 @@ function resolveConfigFromSources(
 }
 
 /**
- * 保存 LLM 配置到用户级配置文件（统一写入口只替换 llm 段，其他段与缓存由共享模块处理）
+ * 保存 LLM 配置到用户级配置文件（只替换 llm 段，其他段与缓存由共享模块处理）
+ * 与现有 llm 段合并写回，保留 providers 等本函数不感知的字段
  * @param {LlmConfig} llmConfig - 完整配置
  * @param {SessionChannels} channels - 会话通道集合
+ * @param {string} configPath - 配置文件路径
  * @returns {void}
  */
-function saveConfigFile(llmConfig: LlmConfig, channels: SessionChannels): void {
-  updateConfigSection("llm", llmConfig);
-  const message = `配置已保存到 ${resolveGlobalConfigPath()}`;
+function saveConfigFile(
+  llmConfig: LlmConfig,
+  channels: SessionChannels,
+  configPath: string,
+): void {
+  const existingLlm = asRecord(readGlobalConfig(configPath).configData.llm);
+  updateConfigSection("llm", { ...existingLlm, ...llmConfig }, configPath);
+  const message = `配置已保存到 ${configPath}`;
   channels.output.success(message);
+}
+
+/**
+ * 用注册表中当前默认 provider 的字段覆盖基础配置：provider 级字段优先
+ * provider 缺失或模型为空时保留基础配置，交由后续向导补全
+ * @param {LlmSection} partialConfig - 从配置文件解析出的基础配置
+ * @param {ProviderRegistry} registry - provider 注册表
+ * @returns {LlmSection} 合并后的配置
+ */
+function applyDefaultProvider(
+  partialConfig: LlmSection,
+  registry: ProviderRegistry,
+): LlmSection {
+  const provider = registry.getProvider(registry.getDefaultProvider());
+  if (!provider) {
+    return partialConfig;
+  }
+  const model = registry.getDefaultModel() || provider.models[0] || "";
+  return {
+    ...partialConfig,
+    apiKey: provider.apiKey || partialConfig.apiKey,
+    baseUrl: provider.baseUrl || partialConfig.baseUrl,
+    model: model || partialConfig.model || "",
+    thinkingStyle: provider.thinkingStyle ?? partialConfig.thinkingStyle,
+    thinkingEffortMap:
+      provider.thinkingEffortMap ?? partialConfig.thinkingEffortMap,
+    pricing: provider.pricing ?? partialConfig.pricing,
+  };
 }
 
 /**
  * 加载 LLM 配置：项目配置优先于全局配置（CLI 选项在命令层更优先）
  *
+ * 优先按多 provider 配置解析默认 provider/模型的字段；旧格式单 provider 配置
+ * 自动迁移为同名 provider，行为与迁移前保持一致。
  * 必填三项（apiKey/baseUrl/model）任一缺失时进入交互向导补全并写盘；
  * 可选思考配置不参与引导，装载时统一校验，向导补全后原样合并保留以免落盘丢失
  *
@@ -235,33 +309,88 @@ export async function loadLlmConfig(
     projectPath,
     channels,
   );
-  const thinkingLevel = parseThinkingLevel(partialLlmConfig.thinkingLevel);
-  const thinkingStyle = parseThinkingStyle(partialLlmConfig.thinkingStyle);
+  const multiProviderConfig = migrateLlmConfig(partialLlmConfig, channels);
+  const resolvedConfig = multiProviderConfig
+    ? applyDefaultProvider(
+        partialLlmConfig,
+        new ProviderRegistry(multiProviderConfig),
+      )
+    : partialLlmConfig;
+  const thinkingLevel = parseThinkingLevel(resolvedConfig.thinkingLevel);
+  const thinkingStyle = parseThinkingStyle(resolvedConfig.thinkingStyle);
   const thinkingConfig = {
     ...(thinkingLevel ? { thinkingLevel } : {}),
     ...(thinkingStyle ? { thinkingStyle } : {}),
-    ...(partialLlmConfig.thinkingEffortMap
-      ? { thinkingEffortMap: partialLlmConfig.thinkingEffortMap }
+    ...(resolvedConfig.thinkingEffortMap
+      ? { thinkingEffortMap: resolvedConfig.thinkingEffortMap }
       : {}),
     // 可选费用单价不参与引导，装载时原样保留
-    ...(partialLlmConfig.pricing ? { pricing: partialLlmConfig.pricing } : {}),
+    ...(resolvedConfig.pricing ? { pricing: resolvedConfig.pricing } : {}),
     // 可选上下文压缩配置不参与引导，装载时原样保留
-    ...(partialLlmConfig.context ? { context: partialLlmConfig.context } : {}),
+    ...(resolvedConfig.context ? { context: resolvedConfig.context } : {}),
   };
-  if (
-    partialLlmConfig.apiKey &&
-    partialLlmConfig.baseUrl &&
-    partialLlmConfig.model
-  ) {
+  if (resolvedConfig.apiKey && resolvedConfig.baseUrl && resolvedConfig.model) {
     return {
-      apiKey: partialLlmConfig.apiKey,
-      baseUrl: partialLlmConfig.baseUrl,
-      model: partialLlmConfig.model,
+      apiKey: resolvedConfig.apiKey,
+      baseUrl: resolvedConfig.baseUrl,
+      model: resolvedConfig.model,
       ...thinkingConfig,
     };
   }
-  const wizardConfig = await runSetupWizard(partialLlmConfig, channels);
+  const wizardConfig = await runSetupWizard(resolvedConfig, channels);
   const mergedLlmConfig = { ...wizardConfig, ...thinkingConfig };
-  saveConfigFile(mergedLlmConfig, channels);
+  saveConfigFile(mergedLlmConfig, channels, globalPath);
   return mergedLlmConfig;
+}
+
+/**
+ * 装载多 provider 注册表：旧格式配置自动迁移；无任何可用配置时返回 undefined
+ * @param {SessionChannels} channels - 会话通道集合（告警出口）
+ * @param {string} [globalPath] - 全局配置文件路径（缺省 ~/.tx-cli/config.json，测试可注入）
+ * @param {string} [projectPath] - 项目配置文件路径（缺省 <cwd>/.tx-cli/config.json，测试可注入）
+ * @returns {ProviderRegistry | undefined} provider 注册表
+ */
+export function loadLlmProviderRegistry(
+  channels: SessionChannels,
+  globalPath: string = resolveGlobalConfigPath(),
+  projectPath: string = resolveProjectConfigPath(process.cwd()),
+): ProviderRegistry | undefined {
+  const partialLlmConfig = resolveConfigFromSources(
+    globalPath,
+    projectPath,
+    channels,
+  );
+  const multiProviderConfig = migrateLlmConfig(partialLlmConfig, channels);
+  return multiProviderConfig
+    ? new ProviderRegistry(multiProviderConfig)
+    : undefined;
+}
+
+/**
+ * 把注册表当前内容保存到用户级配置文件：写入 providers 与默认项，
+ * 并移除旧格式单 provider 字段，完成格式统一
+ * @param {ProviderRegistry} registry - provider 注册表
+ * @param {SessionChannels} channels - 会话通道集合
+ * @param {string} [configPath] - 配置文件路径（缺省 ~/.tx-cli/config.json，测试可注入）
+ * @returns {void}
+ */
+export function saveProviderRegistry(
+  registry: ProviderRegistry,
+  channels: SessionChannels,
+  configPath: string = resolveGlobalConfigPath(),
+): void {
+  const existingLlm = asRecord(readGlobalConfig(configPath).configData.llm);
+  const snapshot = registry.getConfig();
+  const nextLlm: Record<string, unknown> = {
+    ...existingLlm,
+    providers: snapshot.providers,
+    defaultProvider: snapshot.defaultProvider,
+    defaultModel: snapshot.defaultModel,
+  };
+  // 旧格式字段已被 providers 取代，写回时移除避免与新格式并存产生歧义
+  delete nextLlm.apiKey;
+  delete nextLlm.baseUrl;
+  delete nextLlm.model;
+  updateConfigSection("llm", nextLlm, configPath);
+  channels.output.success(`模型配置已保存到 ${configPath}`);
 }

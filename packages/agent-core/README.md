@@ -14,7 +14,7 @@ tx-cli 的无头核心引擎（private 包），承载 `chat` 与 `agent` 两个
 | `conversation/` | 会话编排：`chat.ts` / `agent.ts` 模式配置、`one-shot.ts` 单次入口、`session/` 运行时与多轮会话、`loop/` 回合执行与压缩、`sub-agent/` 子 Agent |
 | `tools/` | `Tool` 接口、执行器、权限门卫、内置工具与注册表 |
 | `sandbox/` | 沙箱四层模型：装配（bootstrap）、配置（config）、规则（policy）、运行时（runtime）、Provider（providers） |
-| `llm/` | 配置装载、Responses 流式客户端、思考档位适配、上下文压缩配置、用量与费用计算 |
+| `llm/` | 配置装载与旧格式迁移、多 Provider 注册表、Responses 流式客户端、思考档位适配、上下文压缩配置、用量与费用计算 |
 | `mcp/` | MCP 配置解析、连接管理、工具适配与折叠发现 |
 | `skills/` | 技能扫描与 `load_skill` 工具 |
 
@@ -37,7 +37,7 @@ tx-cli 的无头核心引擎（private 包），承载 `chat` 与 `agent` 两个
 入口 API：
 
 - **单次**：`runOneShotChat` / `runOneShotAgent` → `runOneShotConversation`，会话结束即释放运行时；
-- **多轮**：`ConversationSession.create(...)`，提供 `runTurn`（串行回合）、`setThinkingLevel`、`clear`、`exportSession`、`awaitBackgroundTasksOnExit`、`dispose`；
+- **多轮**：`ConversationSession.create(...)`，提供 `runTurn`（串行回合）、`setThinkingLevel`、`switchModel`、`clear`、`exportSession`、`awaitBackgroundTasksOnExit`、`dispose`；
 - **运行时**：`createConversationRuntime` 统一装配 MCP、沙箱、技能与工具清单。
 
 ## 内置工具
@@ -71,8 +71,9 @@ tx-cli 的无头核心引擎（private 包），承载 `chat` 与 `agent` 两个
 
 - 走 OpenAI 兼容 Responses API **无状态模式**（`store: false`），历史由本地维护并每轮全量发送；
 - 思考档位 `off` / `low` / `medium` / `high`，优先级：命令行 > 项目配置 > 全局配置 > 模式兜底；
-- 协议差异收敛在 [`thinking.ts`](src/llm/thinking.ts)：按 `baseUrl` 推断 `reasoning_effort` / `thinking` / `enable_thinking` / `none` 风格，可用 `llm.thinkingStyle` 显式覆盖；
-- 支持上下文自动压缩（`llm.context.maxContextTokens`）与 token 用量 / 费用估算（`llm.pricing`）。
+- 协议差异收敛在 [`thinking.ts`](src/llm/thinking.ts)：按 `baseUrl` 推断 `reasoning_effort` / `thinking` / `enable_thinking` / `none` 风格，可用 `llm.thinkingStyle` 显式覆盖；provider 级 `thinkingStyle` / `thinkingEffortMap` / `pricing` 优先于顶层配置；
+- 支持上下文自动压缩（`llm.context.maxContextTokens`）与 token 用量 / 费用估算（`llm.pricing`）；
+- 多 Provider 注册表：`loadLlmProviderRegistry` 装载 `llm.providers` 并自动迁移旧格式；`ProviderRegistry` 提供查询、`switchTo`、`listAll`，`resolveLlmConfig` 按 provider + model 解析完整配置；`ConversationSession.switchModel` 原地更新会话配置，主会话与子 Agent 下一轮同步生效。
 
 ## 配置
 
@@ -80,7 +81,7 @@ tx-cli 的无头核心引擎（private 包），承载 `chat` 与 `agent` 两个
 
 | 段 | 职责 |
 |---|---|
-| `llm` | `baseUrl` / `apiKey` / `model`、`thinkingLevel` / `thinkingStyle` / `thinkingEffortMap`、`context`、`pricing` |
+| `llm` | 单 Provider 旧格式（`baseUrl` / `apiKey` / `model`，自动迁移）或 `providers` 多 Provider + `defaultProvider` / `defaultModel`；`thinkingLevel` / `thinkingStyle` / `thinkingEffortMap`、`context`、`pricing` |
 | `mcpServers` | MCP 服务器（stdio / http） |
 | `mcp.rules` | MCP 工具 allow / ask / deny 规则 |
 | `sandbox` | 档位、审批、`filesystem`、`network`、规则与 bash 开关 |
@@ -90,6 +91,22 @@ tx-cli 的无头核心引擎（private 包），承载 `chat` 与 `agent` 两个
 ```jsonc
 {
   "llm": {
+    // 新格式：多 Provider，defaultProvider / defaultModel 决定默认会话使用的组合
+    "providers": {
+      "openai": {
+        "baseUrl": "https://api.openai.com/v1",
+        "apiKey": "sk-xxx",
+        "models": ["gpt-4o", "gpt-4o-mini"]
+      },
+      "deepseek": {
+        "baseUrl": "https://api.deepseek.com/v1",
+        "apiKey": "sk-xxx",
+        "models": ["deepseek-chat", "deepseek-reasoner"],
+        "thinkingStyle": "none"
+      }
+    },
+    "defaultProvider": "deepseek",
+    "defaultModel": "deepseek-chat",
     "context": { "maxContextTokens": 128000, "compactAt": 0.7 },
     "pricing": { "inputPerMillion": 2, "outputPerMillion": 8, "currency": "¥" }
   }
@@ -115,6 +132,22 @@ const session = await ConversationSession.create({
 
 await session.runTurn("这个仓库是做什么的？");
 await session.dispose();
+```
+
+多 Provider 切换（桌面端 / 云端同样复用）：
+
+```ts
+import {
+  loadLlmProviderRegistry,
+  resolveLlmConfig,
+} from "@tanyueran/agent-core";
+
+const registry = loadLlmProviderRegistry(channels);
+if (registry) {
+  const next = resolveLlmConfig(llmConfig, registry, "deepseek", "deepseek-chat");
+  registry.switchTo("deepseek", "deepseek-chat");
+  session.switchModel(next, "deepseek");
+}
 ```
 
 ## 扩展点

@@ -14,7 +14,12 @@ import type { LlmConfig } from "@tanyueran/agent-core/llm/types";
 // loadLlmConfig 保留真实签名但替换实现（真实实现会进入交互向导并写盘），parseThinkingLevel 等保持真实逻辑
 vi.mock("@tanyueran/agent-core/llm", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanyueran/agent-core/llm")>();
-  return { ...actual, loadLlmConfig: vi.fn() };
+  return {
+    ...actual,
+    loadLlmConfig: vi.fn(),
+    // 多 provider 注册表读取真实用户配置，测试中一律视为未配置
+    loadLlmProviderRegistry: vi.fn(() => undefined),
+  };
 });
 
 // 会话层整体替换：命令执行体只负责分流，conversation 层行为不属于本文件测试范围
@@ -80,6 +85,7 @@ describe("runChatAction", () => {
       llmConfig,
       undefined,
       expect.anything(),
+      undefined,
     );
     expect(runOneShotChat).not.toHaveBeenCalled();
   });
