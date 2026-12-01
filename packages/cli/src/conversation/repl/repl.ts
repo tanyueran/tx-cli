@@ -13,10 +13,12 @@ import {
 import type {
   ConversationModeConfig,
   LlmConfig,
+  ProviderRegistry,
   SandboxCliOptions,
   SessionChannels,
   ThinkingLevel,
 } from "@tanyueran/agent-core";
+import { createModelSwitcher } from "../model-switch";
 import {
   MAX_AUTO_CONTINUE_TURNS,
   waitForInputOrBackground,
@@ -154,6 +156,8 @@ export interface ReplConversationOptions {
   cliSandboxOptions?: SandboxCliOptions;
   /** 会话通道集合：输入 / 输出 / 交互提示的抽象出口，由各端注入 */
   channels: SessionChannels;
+  /** 多 provider 注册表：装配后 REPL 内可通过 /model 切换（缺省不提供切换入口） */
+  providerRegistry?: ProviderRegistry;
 }
 
 /**
@@ -171,12 +175,22 @@ export async function runReplConversation(
     ...options,
     onBackgroundEvent: () => stateRef.current?.backgroundWake?.(),
   });
+  // 模型切换桥接：仅在装载到多 provider 注册表时装配，/model 命令据此进入广告位
+  const modelSwitcher = options.providerRegistry
+    ? createModelSwitcher({
+        registry: options.providerRegistry,
+        baseLlmConfig: options.llmConfig,
+        session,
+        channels: options.channels,
+      })
+    : undefined;
   try {
     await runConversationRepl(
       {
         session,
         modeLabel: options.modeConfig.modeLabel,
         channels: options.channels,
+        modelSwitcher,
       },
       stateRef,
     );

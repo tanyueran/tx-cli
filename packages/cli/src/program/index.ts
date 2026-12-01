@@ -3,6 +3,7 @@ import { getVersion } from "@tanyueran/agent-common";
 import { registerAddCommand } from "./command/add-command";
 import { registerAgentCommand } from "./command/agent-command";
 import { registerChatCommand } from "./command/chat-command";
+import { registerConfigCommand } from "./command/config-command";
 import { registerCreateCommand } from "./command/create-command";
 import { registerServerCommand } from "./command/server-command";
 import { registerGitRenameCommand } from "./command/git-rename-command";
@@ -17,6 +18,7 @@ const registrars = [
   registerServerCommand,
   registerGitRenameCommand,
   registerCommitFixCommand,
+  registerConfigCommand,
   registerChatCommand,
   registerAgentCommand,
 ];

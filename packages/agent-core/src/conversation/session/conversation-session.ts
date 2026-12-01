@@ -89,8 +89,8 @@ export class ConversationSession {
   readonly history: ResponseHistoryItem[] = [];
   /** 会话累计用量：主循环、压缩摘要、子 Agent 多来源汇入 */
   readonly usage: UsageAccumulator = createUsageAccumulator();
-  /** 思考协议风格（会话内不变，创建时解析一次） */
-  readonly thinkingStyle: ThinkingStyle;
+  /** 当前 provider 名称：多 provider 配置下切换后记录，单 provider 配置为 undefined */
+  private providerName: string | undefined;
   /** 上一次主会话请求的 input token：压缩判定优先用它（含系统提示与工具定义，口径最准） */
   lastInputTokens: number | undefined;
   /** 压缩配置：未配置 llm.context.maxContextTokens 时为 undefined，压缩完全不介入 */
@@ -114,7 +114,6 @@ export class ConversationSession {
     runtime: ConversationRuntime,
   ) {
     this.runtime = runtime;
-    this.thinkingStyle = resolveThinkingStyle(options.llmConfig);
     this.level = {
       current: resolveThinkingLevel({
         cliLevel: options.thinkingLevel,
@@ -171,6 +170,16 @@ export class ConversationSession {
     return this.level.current;
   }
 
+  /** 思考协议风格：按当前 LLM 配置动态解析，切换 provider 后同步生效 */
+  get thinkingStyle(): ThinkingStyle {
+    return resolveThinkingStyle(this.options.llmConfig);
+  }
+
+  /** 当前 provider 名称：多 provider 配置切换后才有值 */
+  get currentProvider(): string | undefined {
+    return this.providerName;
+  }
+
   /** 会话的 LLM 接入配置（就绪面板与用量展示读取单价等字段） */
   get llmConfig(): LlmConfig {
     return this.options.llmConfig;
@@ -183,6 +192,25 @@ export class ConversationSession {
    */
   setThinkingLevel(next: ThinkingLevel): void {
     this.level.current = next;
+  }
+
+  /**
+   * 切换 LLM 配置（/model 等入口）：原地替换当前配置对象，
+   * 使主会话回合、子 Agent 派生与导出展示读取到同一份最新配置
+   * @param {LlmConfig} next - 新的完整配置（通常由 ProviderRegistry 解析）
+   * @param {string} [providerName] - 新配置对应的 provider 名称（单 provider 配置可省略）
+   * @returns {void}
+   */
+  switchModel(next: LlmConfig, providerName?: string): void {
+    const target = this.options.llmConfig;
+    // 先清除可选字段，避免切换到未配置这些字段的 provider 时残留上一份配置
+    delete target.thinkingLevel;
+    delete target.thinkingStyle;
+    delete target.thinkingEffortMap;
+    delete target.pricing;
+    delete target.context;
+    Object.assign(target, next);
+    this.providerName = providerName;
   }
 
   /**

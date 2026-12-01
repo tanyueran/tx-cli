@@ -468,3 +468,116 @@ describe("printHelp", () => {
     expect(output).toContain("1 个技能可用");
   });
 });
+
+describe("/model 命令", () => {
+  it("无参数打印当前模型与全部可选组合", async () => {
+    const switched: Array<[string, string]> = [];
+    const commands = buildSlashCommands(
+      makeDeps(new SkillCatalog([]), {
+        modelSwitcher: {
+          listAll: () => [
+            { provider: "openai", model: "gpt-4o" },
+            { provider: "deepseek", model: "deepseek-chat" },
+          ],
+          current: () => ({ provider: "openai", model: "gpt-4o" }),
+          switchTo: (provider, model) => {
+            switched.push([provider, model]);
+          },
+        },
+      }),
+    );
+
+    const result = await commands
+      .find((command) => command.name === "/model")!
+      .execute("/model");
+
+    expect(result).toEqual({ kind: "handled" });
+    const output = logSpy.mock.calls
+      .map((args: unknown[]) => args.join(" "))
+      .join("\n");
+    expect(output).toContain("当前模型：openai/gpt-4o");
+    expect(output).toContain("deepseek/deepseek-chat");
+    expect(switched).toEqual([]);
+  });
+
+  it("双参数切换到指定 provider 与模型", async () => {
+    const switched: Array<[string, string]> = [];
+    const commands = buildSlashCommands(
+      makeDeps(new SkillCatalog([]), {
+        modelSwitcher: {
+          listAll: () => [
+            { provider: "openai", model: "gpt-4o" },
+            { provider: "deepseek", model: "deepseek-chat" },
+          ],
+          current: () => ({ provider: "openai", model: "gpt-4o" }),
+          switchTo: (provider, model) => {
+            switched.push([provider, model]);
+          },
+        },
+      }),
+    );
+
+    await commands
+      .find((command) => command.name === "/model")!
+      .execute("/model deepseek deepseek-chat");
+
+    expect(switched).toEqual([["deepseek", "deepseek-chat"]]);
+    expect(logSpy.mock.calls.join("\n")).toContain(
+      "已切换模型：deepseek/deepseek-chat",
+    );
+  });
+
+  it("单参数按当前 provider 切换模型", async () => {
+    const switched: Array<[string, string]> = [];
+    const commands = buildSlashCommands(
+      makeDeps(new SkillCatalog([]), {
+        modelSwitcher: {
+          listAll: () => [
+            { provider: "openai", model: "gpt-4o" },
+            { provider: "openai", model: "gpt-4o-mini" },
+          ],
+          current: () => ({ provider: "openai", model: "gpt-4o" }),
+          switchTo: (provider, model) => {
+            switched.push([provider, model]);
+          },
+        },
+      }),
+    );
+
+    await commands
+      .find((command) => command.name === "/model")!
+      .execute("/model gpt-4o-mini");
+
+    expect(switched).toEqual([["openai", "gpt-4o-mini"]]);
+  });
+
+  it("未知模型提示错误且不切换", async () => {
+    const switched: Array<[string, string]> = [];
+    const commands = buildSlashCommands(
+      makeDeps(new SkillCatalog([]), {
+        modelSwitcher: {
+          listAll: () => [{ provider: "openai", model: "gpt-4o" }],
+          current: () => ({ provider: "openai", model: "gpt-4o" }),
+          switchTo: (provider, model) => {
+            switched.push([provider, model]);
+          },
+        },
+      }),
+    );
+
+    await commands
+      .find((command) => command.name === "/model")!
+      .execute("/model openai nope");
+
+    expect(switched).toEqual([]);
+    expect(errorSpy.mock.calls.join("\n")).toContain("未找到模型");
+  });
+
+  it("未装配切换能力时提示先运行 config 命令", async () => {
+    const commands = buildSlashCommands(makeDeps(new SkillCatalog([])));
+
+    await commands.find((command) => command.name === "/model")!.execute("/model");
+
+    expect(logSpy.mock.calls.join("\n")).toContain("tx-cli config");
+  });
+});

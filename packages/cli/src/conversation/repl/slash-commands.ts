@@ -53,6 +53,27 @@ export interface SlashSuggestion {
 /** 补全面板最多展示的建议条数 */
 export const MAX_SUGGESTIONS = 10;
 
+/** 模型切换能力：CLI 将 core 的 ProviderRegistry 桥接为 /model 命令 */
+export interface ModelSwitcher {
+  /**
+   * 列出全部可选 provider + model 组合
+   * @returns {Array<{ provider: string; model: string }>} 组合列表
+   */
+  listAll(): Array<{ provider: string; model: string }>;
+  /**
+   * 读取当前生效的 provider 与模型
+   * @returns {{ provider: string; model: string } | undefined} 当前选择；无可用配置时为 undefined
+   */
+  current(): { provider: string; model: string } | undefined;
+  /**
+   * 切换到指定 provider 与模型（更新会话运行时并持久化默认值）
+   * @param {string} provider - provider 名称
+   * @param {string} model - 模型名称
+   * @returns {Promise<void> | void} 切换完成
+   */
+  switchTo(provider: string, model: string): Promise<void> | void;
+}
+
 /** 斜杠命令依赖集合：命令执行体所需的会话上下文与可变状态读写器 */
 export interface SlashCommandDeps {
   /** 会话级沙箱上下文（未启用沙箱时为 undefined） */
@@ -67,6 +88,8 @@ export interface SlashCommandDeps {
   thinkingStyle: ThinkingStyle;
   /** 输出通道：命令执行过程的提示与错误展示出口 */
   output: OutputChannel;
+  /** 模型切换能力（未装配多 provider 配置时为 undefined，/model 不进入广告位） */
+  modelSwitcher?: ModelSwitcher;
   /** 读取当前思考档位 */
   getThinkingLevel(): ThinkingLevel;
   /** 写入新的思考档位（/think 切换） */
@@ -143,6 +166,7 @@ export function buildSlashCommands(deps: SlashCommandDeps): SlashCommand[] {
     todoHandle,
     thinkingStyle,
     output,
+    modelSwitcher,
     getThinkingLevel,
     setThinkingLevel,
     clearSession,
@@ -285,6 +309,79 @@ export function buildSlashCommands(deps: SlashCommandDeps): SlashCommand[] {
       available: todoHandle !== undefined,
       execute() {
         printTodos(todoHandle, output);
+        return { kind: "handled" };
+      },
+    },
+    {
+      name: "/model",
+      args: "[provider] [model]",
+      description: "查看或切换大模型",
+      available: modelSwitcher !== undefined,
+      async execute(input) {
+        if (!modelSwitcher) {
+          output.text(
+            pico.yellow("当前无可用模型配置，先运行 tx-cli config 管理 Provider"),
+          );
+          return { kind: "handled" };
+        }
+        const tokens = input
+          .slice("/model".length)
+          .trim()
+          .split(/\s+/)
+          .filter(Boolean);
+        const current = modelSwitcher.current();
+        const combos = modelSwitcher.listAll();
+        if (tokens.length === 0) {
+          if (current) {
+            output.text(
+              pico.cyan(`当前模型：${current.provider}/${current.model}`),
+            );
+          }
+          if (combos.length === 0) {
+            output.text(
+              pico.yellow("没有可用模型，请运行 tx-cli config 添加 Provider 与模型"),
+            );
+            return { kind: "handled" };
+          }
+          output.text(pico.gray("可选模型："));
+          for (const combo of combos) {
+            output.text(`  ${combo.provider}/${combo.model}`);
+          }
+          output.text(
+            pico.gray("用法：/model <provider> <model> 或 /model <model>"),
+          );
+          return { kind: "handled" };
+        }
+        // 两个参数按 provider + model 解析，一个参数视为当前 provider 下的模型
+        const provider = tokens.length >= 2 ? tokens[0] : current?.provider;
+        const model = tokens.length >= 2 ? tokens[1] : tokens[0];
+        if (!provider) {
+          output.error(
+            pico.red("缺少 provider，请用 /model <provider> <model> 指定"),
+          );
+          return { kind: "handled" };
+        }
+        const exists = combos.some(
+          (combo) => combo.provider === provider && combo.model === model,
+        );
+        if (!exists) {
+          output.error(
+            pico.red(
+              `未找到模型：${provider}/${model}，输入 /model 查看可选列表`,
+            ),
+          );
+          return { kind: "handled" };
+        }
+        try {
+          await modelSwitcher.switchTo(provider, model);
+          output.text(pico.cyan(`已切换模型：${provider}/${model}`));
+        } catch (err) {
+          output.error(
+            pico.red(
+              `切换模型失败：${err instanceof Error ? err.message : String(err)}`,
+            ),
+          );
+        }
         return { kind: "handled" };
       },
     },

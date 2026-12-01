@@ -6,6 +6,7 @@
 import { AGENT_MODE_CONFIG } from "@tanyueran/agent-core";
 import type {
   LlmConfig,
+  ProviderRegistry,
   SandboxCliOptions,
   SessionChannels,
   ThinkingLevel,
@@ -24,6 +25,8 @@ interface ReplAgentOptions {
   cliSandboxOptions?: SandboxCliOptions;
   /** 会话通道集合：输入 / 输出 / 交互提示的抽象出口，由各端注入 */
   channels: SessionChannels;
+  /** 多 provider 注册表（提供 /model 切换） */
+  providerRegistry?: ProviderRegistry;
 }
 
 /**
@@ -37,6 +40,7 @@ export async function runReplAgent({
   mcpEnabled = true,
   cliSandboxOptions,
   channels,
+  providerRegistry,
 }: ReplAgentOptions): Promise<void> {
   await runReplConversation({
     llmConfig,
@@ -45,5 +49,6 @@ export async function runReplAgent({
     mcpEnabled,
     cliSandboxOptions,
     channels,
+    providerRegistry,
   });
 }

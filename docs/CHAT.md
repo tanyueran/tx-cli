@@ -52,6 +52,8 @@ tx-cli chat --think low
 
 多轮对话模式支持内联命令 `/think`：无参查看当前档位，带参切换（如 `/think high`，下一轮生效），非法档位提示后保留原档位。
 
+多模型切换：多轮对话可用 `/model` 查看当前 Provider/Model 与全部可选组合，`/model <provider> <model>` 或 `/model <model>` 切换，切换结果持久化到全局配置的 `llm.defaultProvider` / `llm.defaultModel`。
+
 ## Token 用量与费用估算
 
 `chat` 与 `agent` 共用同一套统计与展示逻辑（每轮 / 累计用量、费用估算），实现与计费口径见 [项目架构 · Token 用量统计与费用估算](./ARCHITECTURE.md#token-用量统计与费用估算)。
@@ -61,26 +63,62 @@ tx-cli chat --think low
 首次使用需配置接入信息，任选一种方式：
 
 1. 首次运行时的交互式引导，配置会保存到 `~/.tx-cli/config.json`（文件权限仅限当前用户读写）
-2. 直接写入配置文件的 `llm` 段：全局 `~/.tx-cli/config.json` 或项目 `<cwd>/.tx-cli/config.json`（同名字段项目配置优先）
+2. 运行 `tx-cli config` 进入 Provider 管理向导，添加 / 编辑 / 删除多个 OpenAI 兼容服务并设置默认 Provider 与模型
+3. 直接写入配置文件的 `llm` 段：全局 `~/.tx-cli/config.json` 或项目 `<cwd>/.tx-cli/config.json`（同名字段项目配置优先）
 
-**配置分层合并规则**（适用于 `llm`、`mcp`、`mcpServers` 各段）：优先级为命令行选项 > 项目配置（`<cwd>/.tx-cli/config.json`）> 全局配置（`~/.tx-cli/config.json`）；标量字段高层覆盖低层，数组字段（如 `mcp.rules.allow`）两层合并去重（全局在前、项目在后），`mcpServers` 按服务器名合并（同名以项目为准，启动时告警提示）。`sandbox` 段不适用此规则：采用能力感知合并，项目配置的档位、审批与多数放宽项仅可收紧，放宽类字段（如 `network.allowedDomains`、`trustDirectories`）来自项目配置时被忽略并告警，`provider` 等例外详见 [agent 命令详解](./AGENT.md) 的「项目沙箱配置（能力感知合并）」。
+**配置分层合并规则**（适用于 `llm`、`mcp`、`mcpServers` 各段）：优先级为命令行选项 > 项目配置（`<cwd>/.tx-cli/config.json`）> 全局配置（`~/.tx-cli/config.json`）；标量字段高层覆盖低层，数组字段（如 `mcp.rules.allow`）两层合并去重（全局在前、项目在后），`mcpServers` 按服务器名合并（同名以项目为准，启动时告警提示）。`llm.providers` 按 provider 名合并，同名 provider 由项目配置整体覆盖。`sandbox` 段不适用此规则：采用能力感知合并，项目配置的档位、审批与多数放宽项仅可收紧，放宽类字段（如 `network.allowedDomains`、`trustDirectories`）来自项目配置时被忽略并告警，`provider` 等例外详见 [agent 命令详解](./AGENT.md) 的「项目沙箱配置（能力感知合并）」。
 
-> 安全边界：`llm` 各字段独立分层合并，因此项目 `baseUrl` 可能与全局 `apiKey` 组合使用。在克隆仓库中运行 `chat` / `agent` 前，应先审查 `.tx-cli/config.json`，避免把全局凭据发往项目指定的服务地址。
+> 安全边界：旧格式 `llm` 各字段独立分层合并，项目 `baseUrl` 可能与全局 `apiKey` 组合使用；新格式 `providers` 中 `baseUrl` / `apiKey` 成对保存，项目同名 Provider 会整体覆盖全局配置。无论使用哪种格式，在克隆仓库中运行 `chat` / `agent` 前，都应先审查 `.tx-cli/config.json`，避免把全局凭据发往项目指定的服务地址。
 
 **`llm` 段字段：**
 
 | 字段 | 必填 | 说明 |
 |---|---|---|
-| `apiKey` | 是 | 服务 API Key，缺失时首次运行进入交互式引导 |
-| `baseUrl` | 是 | OpenAI 兼容接口地址（Responses API 无状态模式） |
-| `model` | 是 | 模型名 |
+| `providers` | 否 | 多 Provider 配置（推荐）：key 为 provider 名，值含 `baseUrl`、`apiKey`、`models`，可选 `thinkingStyle` / `thinkingEffortMap` / `pricing`；配置后优先于旧格式单 Provider 字段 |
+| `defaultProvider` | 否 | 默认 Provider 名称，缺省取 `providers` 的第一个 |
+| `defaultModel` | 否 | 默认模型，缺省取默认 Provider 的 `models[0]` |
+| `apiKey` | 旧格式 | 单 Provider 服务 API Key，缺失时首次运行进入交互式引导；配置 `providers` 后自动迁移并让位 |
+| `baseUrl` | 旧格式 | 单 Provider 的 OpenAI 兼容接口地址（Responses API 无状态模式） |
+| `model` | 旧格式 | 单 Provider 的模型名 |
 | `thinkingLevel` | 否 | 全局默认思考档位：`off` \| `low` \| `medium` \| `high`；未配置时随命令兜底（`chat` 为 `low`，`agent` 为 `medium`） |
 | `thinkingStyle` | 否 | 思考协议风格：`reasoning_effort` \| `thinking` \| `enable_thinking` \| `none`，缺省按 `baseUrl` 推断（见上方协议风格表） |
 | `thinkingEffortMap` | 否 | 档位 → 服务端实际值映射（适配仅支持部分档位的服务） |
 | `pricing` | 否 | 费用单价（每百万 token 的 `inputPerMillion` / `outputPerMillion`、可选 `currency`），未配置时只统计 token（说明见 [项目架构](./ARCHITECTURE.md#token-用量统计与费用估算)） |
 | `context` | 否 | 上下文自动压缩：`maxContextTokens`（必填，模型上下文窗口，缺省不启用）、`compactAt`（触发比例，缺省 `0.7`；`>1` 视为绝对 token 阈值）、`keepRecentTurns`（保留最近轮数，缺省 `4`）、`summaryMaxChars`（摘要字数上限，缺省 `2000`）（说明见 [项目架构](./ARCHITECTURE.md#上下文自动压缩)） |
 
-`llm` 段示例（写入 `~/.tx-cli/config.json`，项目配置可覆盖/合并同名字段）：
+`llm` 段示例（多 Provider 格式，推荐由 `tx-cli config` 生成；写入 `~/.tx-cli/config.json`，项目配置可覆盖同名 Provider）：
+
+```jsonc
+{
+  "llm": {
+    "providers": {
+      "openai": {
+        "baseUrl": "https://api.openai.com/v1",
+        "apiKey": "sk-xxx",
+        "models": ["gpt-4o", "gpt-4o-mini"]
+      },
+      "deepseek": {
+        "baseUrl": "https://api.deepseek.com/v1",
+        "apiKey": "sk-xxx",
+        "models": ["deepseek-chat", "deepseek-reasoner"],
+        // provider 级思考风格优先于顶层 llm.thinkingStyle
+        "thinkingStyle": "none"
+      }
+    },
+    "defaultProvider": "deepseek",
+    "defaultModel": "deepseek-chat",
+    "thinkingLevel": "medium",
+    "context": {
+      "maxContextTokens": 128000,
+      "compactAt": 0.7,
+      "keepRecentTurns": 4,
+      "summaryMaxChars": 2000
+    }
+  }
+}
+```
+
+旧格式单 Provider（仍兼容，首次装载时自动迁移为 `providers`）：
 
 ```jsonc
 {

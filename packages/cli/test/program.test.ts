@@ -11,6 +11,7 @@ describe("createProgram", () => {
       "server",
       "git-rename",
       "commit-fix",
+      "config",
       "chat",
       "agent",
     ]);

@@ -6,7 +6,7 @@
  */
 import type { ConversationSession, SessionChannels } from "@tanyueran/agent-core";
 import { buildSkillSuggestions, buildSlashCommands } from "./slash-commands";
-import type { SlashCommand } from "./slash-commands";
+import type { ModelSwitcher, SlashCommand } from "./slash-commands";
 
 /** 终端 REPL 启动参数：已装配的无头会话与模式标签 */
 export interface ReplOptions {
@@ -16,6 +16,8 @@ export interface ReplOptions {
   modeLabel: string;
   /** 会话通道集合：输入 / 输出 / 交互提示的终端实现 */
   channels: SessionChannels;
+  /** 模型切换能力（多 provider 配置时装配，/model 使用） */
+  modelSwitcher?: ModelSwitcher;
 }
 
 /** 终端 REPL 状态：主循环各步骤共享的终端侧状态，可变项集中在对象属性上 */
@@ -62,6 +64,7 @@ export function createReplState(options: ReplOptions): ReplState {
     todoHandle: runtime.assembly.todoHandle,
     thinkingStyle: session.thinkingStyle,
     output: options.channels.output,
+    modelSwitcher: options.modelSwitcher,
     getThinkingLevel: () => session.thinkingLevel,
     setThinkingLevel: (next) => {
       session.setThinkingLevel(next);

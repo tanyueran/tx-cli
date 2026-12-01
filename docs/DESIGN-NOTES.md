@@ -133,3 +133,17 @@
 - **装配在会话入口而非技能装配层**：子 Agent 工具带依赖 `llmConfig` 与当前思考档位，无法在 `assembleSessionContext`（只有沙箱信息）阶段创建，因此由 `one-shot.ts` / `repl.ts` 装配；REPL 用闭包读取当前档位，`/think` 切换后子 Agent 的思考档位同步变化。
 
 **代价**：`task` 必须自包含（子 Agent 看不到主会话历史），主模型的描述负担变重；且子 Agent 继承写权限，误操作风险与主会话相同（仍受审批与沙箱约束）。
+
+## 11. 多 Provider 配置与模型切换
+
+**问题**：原先 `llm` 段只有一份 `baseUrl` / `apiKey` / `model`，用户想在同一台机器上切换 OpenAI、DeepSeek、豆包等服务，只能反复改配置文件；而桌面端与云端后续都需要同一套「列出模型 / 切换模型」能力。
+
+**决策**：把接入信息从「单个端点」升级为「Provider 集合 + 默认项」，逻辑留在 core，终端只做入口：
+
+- **配置形态**：`llm.providers` 以名称为 key 保存 `baseUrl` / `apiKey` / `models`，`llm.defaultProvider` / `llm.defaultModel` 决定默认组合；provider 级还可覆盖 `thinkingStyle` / `thinkingEffortMap` / `pricing`。顶层 `thinkingLevel` / `context` 继续作为全局配置。
+- **向后兼容**：`migrateLlmConfig` 检测旧格式（存在 `baseUrl` + `apiKey` 但没有 `providers`）并按地址推断 provider 名（openai / anthropic / deepseek / doubao / zhipu / qwen / custom），迁移结果与旧行为等价；`tx-cli config` 或 `/model` 保存时再统一写成新格式并移除旧字段。
+- **职责分层**：`provider-config.ts` 只做归一化与迁移，`provider-registry.ts` 的 `ProviderRegistry` 负责查询、`switchTo`、`listAll` 与请求解析；`loadLlmConfig` 仍返回扁平 `LlmConfig`，因此会话、压缩、用量等既有链路无需感知 Provider。桌面端与云端直接复用 `loadLlmProviderRegistry` / `resolveLlmConfig`，不经过 CLI。
+- **会话内切换**：`ConversationSession.switchModel` 原地更新配置对象而非重建会话——子 Agent 的 runner、压缩配置与历史都持有同一对象引用，原地更新才能让主会话与子 Agent 下一轮同时生效；`thinkingStyle` 改为按当前配置动态解析，provider 变化时协议风格自动跟随。
+- **持久化边界**：向导与 `/model` 默认写入全局 `~/.tx-cli/config.json`；项目配置按 provider 名整体覆盖同名项，保持「项目 > 全局」的既有优先级。
+
+**代价**：Provider 级字段优先于顶层字段后，同一份 `thinkingStyle` / `pricing` 在多个 provider 间不再共享，需要逐项覆盖；配置保存会移除旧格式字段，旧版客户端读取新文件时不再兼容（单向迁移）。

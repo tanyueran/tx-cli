@@ -144,9 +144,9 @@ function inferProviderName(baseUrl: string): string {
 
 ### 验收标准
 
-- [ ] 新类型定义完整
-- [ ] 旧格式配置能自动迁移
-- [ ] 新格式配置能正常加载
+- [x] 新类型定义完整
+- [x] 旧格式配置能自动迁移
+- [x] 新格式配置能正常加载
 
 ---
 
@@ -237,8 +237,8 @@ export class ProviderRegistry {
 
 ### 验收标准
 
-- [ ] ProviderRegistry 类实现完整
-- [ ] 能正确管理多 provider 配置
+- [x] ProviderRegistry 类实现完整
+- [x] 能正确管理多 provider 配置
 
 ---
 
@@ -307,9 +307,9 @@ export async function loadLlmConfig(): Promise<LlmConfig & { registry?: Provider
 
 ### 验收标准
 
-- [ ] 能按 provider + model 创建请求
-- [ ] 向后兼容单 provider 配置
-- [ ] `pnpm --filter @tanyueran/agent-core type-check` 通过
+- [x] 能按 provider + model 创建请求
+- [x] 向后兼容单 provider 配置
+- [x] `pnpm --filter @tanyueran/agent-core type-check` 通过
 
 ---
 
@@ -367,9 +367,9 @@ core 通过 Channel 提供可跨端复用的选择流程；CLI 在对话开始�
 
 ### 验收标准
 
-- [ ] 配置向导支持添加/编辑/删除 provider
-- [ ] 支持设置默认 provider 和模型
-- [ ] 配置能正确保存到 `~/.tx-cli/config.json`
+- [x] 配置向导支持添加/编辑/删除 provider
+- [x] 支持设置默认 provider 和模型
+- [x] 配置能正确保存到 `~/.tx-cli/config.json`
 
 ---
 
@@ -403,6 +403,6 @@ pnpm dev -- chat "你好"  # 使用默认 provider
 
 ### 验收标准
 
-- [ ] 全部测试通过
-- [ ] 旧配置自动迁移正常
-- [ ] 多 provider 配置正常工作
+- [x] 全部测试通过
+- [x] 旧配置自动迁移正常
+- [x] 多 provider 配置正常工作
