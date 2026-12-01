@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { loadLlmConfig } from "@tanyueran/agent-core/llm";
+import { loadLlmRuntimeConfig } from "@tanyueran/agent-core/llm";
 import { runOneShotChat } from "@tanyueran/agent-core/conversation/chat";
 import { runOneShotAgent } from "@tanyueran/agent-core/conversation/agent";
 import { runReplChat } from "@tanyueran/cli/conversation/chat";
@@ -11,14 +11,13 @@ import {
 } from "@tanyueran/cli/program/command/agent-command";
 import type { LlmConfig } from "@tanyueran/agent-core/llm/types";
 
-// loadLlmConfig 保留真实签名但替换实现（真实实现会进入交互向导并写盘），parseThinkingLevel 等保持真实逻辑
+// loadLlmRuntimeConfig 保留真实签名但替换实现（真实实现会读取用户配置并可能进入交互向导），
+// parseThinkingLevel 等保持真实逻辑
 vi.mock("@tanyueran/agent-core/llm", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@tanyueran/agent-core/llm")>();
   return {
     ...actual,
-    loadLlmConfig: vi.fn(),
-    // 多 provider 注册表读取真实用户配置，测试中一律视为未配置
-    loadLlmProviderRegistry: vi.fn(() => undefined),
+    loadLlmRuntimeConfig: vi.fn(),
   };
 });
 
@@ -56,7 +55,11 @@ function makeLlmConfig(overrides: Partial<LlmConfig> = {}): LlmConfig {
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(loadLlmConfig).mockResolvedValue(makeLlmConfig());
+  vi.mocked(loadLlmRuntimeConfig).mockResolvedValue({
+    llmConfig: makeLlmConfig(),
+    baseLlmConfig: makeLlmConfig(),
+    registry: undefined,
+  });
 });
 
 describe("runChatAction", () => {
@@ -86,6 +89,7 @@ describe("runChatAction", () => {
       undefined,
       expect.anything(),
       undefined,
+      makeLlmConfig(),
     );
     expect(runOneShotChat).not.toHaveBeenCalled();
   });
@@ -142,6 +146,7 @@ describe("runAgentAction", () => {
       mcpEnabled: true,
       cliSandboxOptions: {},
       channels: expect.anything(),
+      baseLlmConfig: makeLlmConfig(),
     });
     expect(runOneShotAgent).not.toHaveBeenCalled();
   });

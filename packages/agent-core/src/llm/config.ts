@@ -285,8 +285,21 @@ function applyDefaultProvider(
   };
 }
 
+/** 运行时 LLM 配置：会话配置与切换模型用的顶层回退基线 */
+export interface LlmRuntimeConfig {
+  /** 会话直接使用的完整配置：默认 provider 的字段已合并进来 */
+  llmConfig: LlmConfig;
+  /**
+   * 与 provider 无关的顶层配置：仅含配置文件中顶层声明的可选字段。
+   * 切换 provider 时作为回退基线，避免把默认 provider 的私有配置带到其他 provider
+   */
+  baseLlmConfig: LlmConfig;
+  /** 多 provider 注册表：无任何可用 provider 时为 undefined */
+  registry?: ProviderRegistry;
+}
+
 /**
- * 加载 LLM 配置：项目配置优先于全局配置（CLI 选项在命令层更优先）
+ * 加载运行时 LLM 配置：一次读取同时得到会话配置、切换基线与多 provider 注册表
  *
  * 优先按多 provider 配置解析默认 provider/模型的字段；旧格式单 provider 配置
  * 自动迁移为同名 provider，行为与迁移前保持一致。
@@ -296,25 +309,25 @@ function applyDefaultProvider(
  * @param {SessionChannels} channels - 会话通道集合（引导问询与提示的出口）
  * @param {string} [globalPath] - 全局配置文件路径（缺省 ~/.tx-cli/config.json，测试可注入）
  * @param {string} [projectPath] - 项目配置文件路径（缺省 <cwd>/.tx-cli/config.json，测试可注入）
- * @returns {Promise<LlmConfig>} 完整可用的 LLM 配置
+ * @returns {Promise<LlmRuntimeConfig>} 运行时配置、切换基线与注册表
  * @throws {CliError} 思考档位或风格配置非法时抛出
  */
-export async function loadLlmConfig(
+export async function loadLlmRuntimeConfig(
   channels: SessionChannels,
   globalPath: string = resolveGlobalConfigPath(),
   projectPath: string = resolveProjectConfigPath(process.cwd()),
-): Promise<LlmConfig> {
+): Promise<LlmRuntimeConfig> {
   const partialLlmConfig = resolveConfigFromSources(
     globalPath,
     projectPath,
     channels,
   );
   const multiProviderConfig = migrateLlmConfig(partialLlmConfig, channels);
-  const resolvedConfig = multiProviderConfig
-    ? applyDefaultProvider(
-        partialLlmConfig,
-        new ProviderRegistry(multiProviderConfig),
-      )
+  const registry = multiProviderConfig
+    ? new ProviderRegistry(multiProviderConfig)
+    : undefined;
+  const resolvedConfig = registry
+    ? applyDefaultProvider(partialLlmConfig, registry)
     : partialLlmConfig;
   const thinkingLevel = parseThinkingLevel(resolvedConfig.thinkingLevel);
   const thinkingStyle = parseThinkingStyle(resolvedConfig.thinkingStyle);
@@ -329,18 +342,58 @@ export async function loadLlmConfig(
     // 可选上下文压缩配置不参与引导，装载时原样保留
     ...(resolvedConfig.context ? { context: resolvedConfig.context } : {}),
   };
+  // 切换基线只取顶层（provider 无关）字段：默认 provider 的私有配置不进入回退
+  const baseThinkingLevel = parseThinkingLevel(partialLlmConfig.thinkingLevel);
+  const baseThinkingStyle = parseThinkingStyle(partialLlmConfig.thinkingStyle);
+  const baseLlmConfig: LlmConfig = {
+    apiKey: partialLlmConfig.apiKey ?? "",
+    baseUrl: partialLlmConfig.baseUrl ?? "",
+    model: partialLlmConfig.model ?? "",
+    ...(baseThinkingLevel ? { thinkingLevel: baseThinkingLevel } : {}),
+    ...(baseThinkingStyle ? { thinkingStyle: baseThinkingStyle } : {}),
+    ...(partialLlmConfig.thinkingEffortMap
+      ? { thinkingEffortMap: partialLlmConfig.thinkingEffortMap }
+      : {}),
+    ...(partialLlmConfig.pricing ? { pricing: partialLlmConfig.pricing } : {}),
+    ...(partialLlmConfig.context ? { context: partialLlmConfig.context } : {}),
+  };
   if (resolvedConfig.apiKey && resolvedConfig.baseUrl && resolvedConfig.model) {
     return {
-      apiKey: resolvedConfig.apiKey,
-      baseUrl: resolvedConfig.baseUrl,
-      model: resolvedConfig.model,
-      ...thinkingConfig,
+      llmConfig: {
+        apiKey: resolvedConfig.apiKey,
+        baseUrl: resolvedConfig.baseUrl,
+        model: resolvedConfig.model,
+        ...thinkingConfig,
+      },
+      baseLlmConfig,
+      registry,
     };
   }
   const wizardConfig = await runSetupWizard(resolvedConfig, channels);
   const mergedLlmConfig = { ...wizardConfig, ...thinkingConfig };
   saveConfigFile(mergedLlmConfig, channels, globalPath);
-  return mergedLlmConfig;
+  return { llmConfig: mergedLlmConfig, baseLlmConfig, registry };
+}
+
+/**
+ * 加载 LLM 配置：项目配置优先于全局配置（CLI 选项在命令层更优先）
+ * @param {SessionChannels} channels - 会话通道集合（引导问询与提示的出口）
+ * @param {string} [globalPath] - 全局配置文件路径（缺省 ~/.tx-cli/config.json，测试可注入）
+ * @param {string} [projectPath] - 项目配置文件路径（缺省 <cwd>/.tx-cli/config.json，测试可注入）
+ * @returns {Promise<LlmConfig>} 完整可用的 LLM 配置
+ * @throws {CliError} 思考档位或风格配置非法时抛出
+ */
+export async function loadLlmConfig(
+  channels: SessionChannels,
+  globalPath: string = resolveGlobalConfigPath(),
+  projectPath: string = resolveProjectConfigPath(process.cwd()),
+): Promise<LlmConfig> {
+  const { llmConfig } = await loadLlmRuntimeConfig(
+    channels,
+    globalPath,
+    projectPath,
+  );
+  return llmConfig;
 }
 
 /**
@@ -367,17 +420,22 @@ export function loadLlmProviderRegistry(
 }
 
 /**
- * 把注册表当前内容保存到用户级配置文件：写入 providers 与默认项，
+ * 把注册表当前内容保存到配置文件：写入 providers 与默认项，
  * 并移除旧格式单 provider 字段，完成格式统一
+ *
+ * 项目层若声明了 defaultProvider / defaultModel，会同步覆盖这两个默认项：
+ * 项目配置优先级高于全局，只改全局会让本次切换在下次启动时被项目配置覆盖
  * @param {ProviderRegistry} registry - provider 注册表
  * @param {SessionChannels} channels - 会话通道集合
- * @param {string} [configPath] - 配置文件路径（缺省 ~/.tx-cli/config.json，测试可注入）
+ * @param {string} [configPath] - 全局配置文件路径（缺省 ~/.tx-cli/config.json，测试可注入）
+ * @param {string} [projectPath] - 项目配置文件路径（缺省 <cwd>/.tx-cli/config.json，测试可注入）
  * @returns {void}
  */
 export function saveProviderRegistry(
   registry: ProviderRegistry,
   channels: SessionChannels,
   configPath: string = resolveGlobalConfigPath(),
+  projectPath: string = resolveProjectConfigPath(process.cwd()),
 ): void {
   const existingLlm = asRecord(readGlobalConfig(configPath).configData.llm);
   const snapshot = registry.getConfig();
@@ -392,5 +450,24 @@ export function saveProviderRegistry(
   delete nextLlm.baseUrl;
   delete nextLlm.model;
   updateConfigSection("llm", nextLlm, configPath);
-  channels.output.success(`模型配置已保存到 ${configPath}`);
+  const savedPaths = [configPath];
+  if (projectPath && projectPath !== configPath) {
+    const projectLlm = asRecord(readGlobalConfig(projectPath).configData.llm);
+    if (
+      projectLlm.defaultProvider !== undefined ||
+      projectLlm.defaultModel !== undefined
+    ) {
+      updateConfigSection(
+        "llm",
+        {
+          ...projectLlm,
+          defaultProvider: snapshot.defaultProvider,
+          defaultModel: snapshot.defaultModel,
+        },
+        projectPath,
+      );
+      savedPaths.push(projectPath);
+    }
+  }
+  channels.output.success(`模型配置已保存到 ${savedPaths.join("、")}`);
 }
