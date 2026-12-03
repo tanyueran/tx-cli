@@ -84,8 +84,12 @@ export interface SlashCommandDeps {
   catalog: SkillCatalog;
   /** 任务清单工具句柄（未装配时为 undefined） */
   todoHandle: TodoToolHandle | undefined;
-  /** 思考协议风格（会话内不变） */
-  thinkingStyle: ThinkingStyle;
+  /**
+   * 读取当前思考协议风格
+   * 必须每次执行时读取：/model 切换 Provider 后协议风格会变化，
+   * 若在构建时快照，/think 会按旧 Provider 的风格显示说明与警告
+   */
+  getThinkingStyle(): ThinkingStyle;
   /** 输出通道：命令执行过程的提示与错误展示出口 */
   output: OutputChannel;
   /** 模型切换能力（未装配多 provider 配置时为 undefined，/model 不进入广告位） */
@@ -164,7 +168,7 @@ export function buildSlashCommands(deps: SlashCommandDeps): SlashCommand[] {
     bashEnabled,
     catalog,
     todoHandle,
-    thinkingStyle,
+    getThinkingStyle,
     output,
     modelSwitcher,
     getThinkingLevel,
@@ -181,7 +185,7 @@ export function buildSlashCommands(deps: SlashCommandDeps): SlashCommand[] {
       execute(input) {
         const thinkLevelArg = input.slice("/think".length).trim();
         if (!thinkLevelArg) {
-          printThinkingNotice(getThinkingLevel(), thinkingStyle, output);
+          printThinkingNotice(getThinkingLevel(), getThinkingStyle(), output);
           return { kind: "handled" };
         }
         try {
@@ -189,7 +193,7 @@ export function buildSlashCommands(deps: SlashCommandDeps): SlashCommand[] {
           if (nextLevel) {
             setThinkingLevel(nextLevel);
           }
-          printThinkingNotice(getThinkingLevel(), thinkingStyle, output);
+          printThinkingNotice(getThinkingLevel(), getThinkingStyle(), output);
         } catch (err) {
           if (!(err instanceof CliError)) {
             throw err;
