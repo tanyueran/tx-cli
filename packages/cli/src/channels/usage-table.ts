@@ -4,8 +4,13 @@
  */
 import pico from "picocolors";
 import { displayWidth, padToWidth } from "@tanyueran/agent-common";
-import { estimateCost, formatCost, formatTokenCount } from "@tanyueran/agent-core";
-import type { LlmPricing, TokenUsage } from "@tanyueran/agent-core";
+import {
+  estimateCost,
+  formatCost,
+  formatTokenCount,
+  formatUsageCost,
+} from "@tanyueran/agent-core";
+import type { LlmPricing, TokenUsage, UsageCost } from "@tanyueran/agent-core";
 
 /** 用量表格数据行 */
 export interface UsageTableRow {
@@ -13,18 +18,24 @@ export interface UsageTableRow {
   label: string;
   /** 该行用量 */
   usage: TokenUsage;
+  /** 该行按发生时单价累计的费用（优先于 pricing 重算） */
+  cost?: UsageCost;
   /** 是否高亮标签：本轮/本次高亮，累计弱化 */
   emphasis?: boolean;
 }
 
 /**
- * 格式化费用单元格：未配置单价时用 - 表示不估算（用 ASCII 字符避免全角破折号宽度歧义）
- * @param {TokenUsage} usage - 用量
- * @param {LlmPricing} [pricing] - 单价配置
+ * 格式化费用单元格：行内 cost 优先（按发生时单价累计）；
+ * 缺省时按当前单价估算；都没有时用 - 表示不估算（ASCII 避免全角破折号宽度歧义）
+ * @param {UsageTableRow} row - 数据行
+ * @param {LlmPricing} [pricing] - 当前单价配置（cost 缺省时的兜底）
  * @returns {string} 金额文本或 -
  */
-function formatCostCell(usage: TokenUsage, pricing?: LlmPricing): string {
-  const cost = estimateCost(usage, pricing);
+function formatCostCell(row: UsageTableRow, pricing?: LlmPricing): string {
+  if (row.cost) {
+    return formatUsageCost(row.cost) ?? "-";
+  }
+  const cost = estimateCost(row.usage, pricing);
   return cost === undefined ? "-" : formatCost(cost, pricing?.currency);
 }
 
@@ -43,7 +54,7 @@ export function formatUsageTable(
     row.label,
     formatTokenCount(row.usage.inputTokens),
     formatTokenCount(row.usage.outputTokens),
-    formatCostCell(row.usage, pricing),
+    formatCostCell(row, pricing),
   ]);
   // 列宽按表头与所有单元格的最大显示宽度计算（中文按 2 列计）
   const widths = headers.map((header, index) =>

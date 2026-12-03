@@ -37,6 +37,25 @@ describe("终端用量表格", () => {
     expect(lines[5]).toBe("└──────┴──────┴──────┴──────┘");
   });
 
+  it("行内累计费用优先于当前单价，跨 Provider 金额不被重算", () => {
+    const table = stripAnsi(
+      formatUsageTable(
+        [
+          {
+            label: "累计",
+            usage: makeUsage(2_000_000, 0),
+            cost: { byCurrency: { "¥": 2, $: 20 }, unpricedTokens: 0 },
+          },
+        ],
+        // 当前单价已切到另一 Provider：若按此重算会得到完全不同的金额
+        { inputPerMillion: 100, currency: "$" },
+      ),
+    );
+
+    expect(table).toContain("¥2.00 + $20.00");
+    expect(table).not.toContain("$200.00");
+  });
+
   it("配置单价时费用列展示估算金额", () => {
     const table = stripAnsi(
       formatUsageTable(

@@ -146,10 +146,14 @@ describe("压缩用量的口径隔离", () => {
     expect(result.output).toBe("结论");
     expect(maybeCompactHistoryMock).toHaveBeenCalledTimes(1);
     const compactionArg = maybeCompactHistoryMock.mock.calls[0][0] as {
-      onUsage?: unknown;
+      onUsage?: (delta: TokenUsage, pricing?: unknown) => void;
     };
-    // 契约：摘要用量流向派生级 reporter（计入会话统计），
-    // 若流入的是同时更新 lastInputTokens 的包装回调，此断言会失败
-    expect(compactionArg.onUsage).toBe(reporter);
+    // 契约：摘要用量只流向派生级 reporter（计入会话统计）；
+    // 用行为断言而非引用相等——包装层需要附带任务单价，但不得更新 lastInputTokens
+    expect(compactionArg.onUsage).not.toBe(reporter);
+    const callsBefore = reporter.mock.calls.length;
+    compactionArg.onUsage?.(usage);
+    expect(reporter).toHaveBeenCalledTimes(callsBefore + 1);
+    expect(reporter).toHaveBeenLastCalledWith(usage, undefined);
   });
 });

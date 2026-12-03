@@ -258,6 +258,55 @@ function buildMultiProviderConfig(
 }
 
 /**
+ * 判断新格式 providers 中是否至少有一个具备必填字段的 Provider
+ * 仅用于识别配置来源，不输出非法配置告警
+ * @param {ProviderConfigSource} source - llm 段配置
+ * @returns {boolean} 存在可用的新格式 Provider 时为 true
+ */
+export function hasUsableProviderRecords(source: ProviderConfigSource): boolean {
+  if (!isRecord(source.providers)) {
+    return false;
+  }
+  return Object.values(source.providers).some((raw) => {
+    if (!isRecord(raw)) {
+      return false;
+    }
+    const baseUrl = typeof raw.baseUrl === "string" ? raw.baseUrl.trim() : "";
+    const apiKey = typeof raw.apiKey === "string" ? raw.apiKey.trim() : "";
+    return Boolean(baseUrl && apiKey);
+  });
+}
+
+/**
+ * 迁移旧格式单 Provider 配置：不处理新格式 providers，也不输出告警
+ * @param {ProviderConfigSource} source - llm 段配置
+ * @returns {MultiProviderConfig | undefined} 旧格式配置；baseUrl 或 apiKey 缺失时为 undefined
+ */
+export function migrateLegacyProviderConfig(
+  source: ProviderConfigSource,
+): MultiProviderConfig | undefined {
+  const baseUrl =
+    typeof source.baseUrl === "string" ? source.baseUrl.trim() : "";
+  const apiKey = typeof source.apiKey === "string" ? source.apiKey.trim() : "";
+  if (!baseUrl || !apiKey) {
+    return undefined;
+  }
+  const providerName = inferProviderName(baseUrl);
+  const model = typeof source.model === "string" ? source.model.trim() : "";
+  return {
+    providers: {
+      [providerName]: {
+        baseUrl,
+        apiKey,
+        models: model ? [model] : [],
+      },
+    },
+    defaultProvider: providerName,
+    defaultModel: model,
+  };
+}
+
+/**
  * 归一化多 provider 配置：优先解析新格式 providers，缺失或全部非法时回退旧格式迁移
  * @param {ProviderConfigSource} source - llm 段配置（可含新旧字段）
  * @param {SessionChannels} channels - 会话通道集合
@@ -285,25 +334,7 @@ export function normalizeMultiProviderConfig(
     }
   }
   // 旧格式：baseUrl + apiKey 视为一个 provider，名称按地址推断
-  const baseUrl =
-    typeof source.baseUrl === "string" ? source.baseUrl.trim() : "";
-  const apiKey = typeof source.apiKey === "string" ? source.apiKey.trim() : "";
-  if (!baseUrl || !apiKey) {
-    return undefined;
-  }
-  const providerName = inferProviderName(baseUrl);
-  const model = typeof source.model === "string" ? source.model.trim() : "";
-  return {
-    providers: {
-      [providerName]: {
-        baseUrl,
-        apiKey,
-        models: model ? [model] : [],
-      },
-    },
-    defaultProvider: providerName,
-    defaultModel: model,
-  };
+  return migrateLegacyProviderConfig(source);
 }
 
 /**

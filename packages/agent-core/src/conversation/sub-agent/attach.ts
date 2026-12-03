@@ -115,20 +115,24 @@ export function createSubAgentRunner(
   const maxIterations = options.maxIterations ?? DEFAULT_SUB_AGENT_MAX_ITERATIONS;
   const instructions = buildSubAgentInstructions(options.skills ?? []);
   const advertisedTools = options.advertisedTools ?? options.tools;
-  // 上下文压缩配置：未配置 llm.context.maxContextTokens 时为 undefined，压缩完全不介入（与主会话同口径）
-  const compactionConfig = resolveCompactionConfig(options.llmConfig.context);
 
   return async (request, onUsage, control) => {
+    // 每个任务启动时冻结接入配置：任务执行中主会话切换 Provider 不会造成多轮请求混用；
+    // 下一次派生重新读取 options.llmConfig，因此新任务仍使用最新配置
+    const llmConfig: LlmConfig = { ...options.llmConfig };
+    // 上下文压缩配置：未配置 llm.context.maxContextTokens 时为 undefined，压缩完全不介入（与主会话同口径）
+    const compactionConfig = resolveCompactionConfig(llmConfig.context);
     // 每次派生使用全新历史：子 Agent 与主会话上下文彻底隔离，结束即丢弃
     const history: ResponseHistoryItem[] = [];
     // 上一次请求的真实 input token：子 Agent 压缩判定与主会话同口径
     let lastInputTokens: number | undefined;
     const handleUsage = (usage: TokenUsage): void => {
       lastInputTokens = usage.inputTokens;
-      onUsage?.(usage);
+      // 单价随用量一并回传：会话层按任务开始时冻结的单价累计费用
+      onUsage?.(usage, llmConfig.pricing);
     };
     const runTurn = createResponsesTurn({
-      llmConfig: options.llmConfig,
+      llmConfig,
       userInput: buildSubAgentUserInput(request),
       history,
       instructions,
@@ -163,13 +167,13 @@ export function createSubAgentRunner(
           return;
         }
         await maybeCompactHistory({
-          llmConfig: options.llmConfig,
+          llmConfig,
           history,
           config: compactionConfig,
           lastInputTokens,
           // 摘要请求的用量只计入会话统计（onUsage），不回写 lastInputTokens——
           // 摘要的 inputTokens ≈ 被压缩段原大小（仍超阈值），回写会让后续安全点误判再次压缩
-          onUsage,
+          onUsage: (usage) => onUsage?.(usage, llmConfig.pricing),
           splitStrategy: "tool-rounds",
         });
       },

@@ -292,13 +292,14 @@ describe("saveProviderRegistry", () => {
     saveProviderRegistry(registry!, channels, globalPath, join(dir, "none.json"));
 
     const onDisk = JSON.parse(readFileSync(globalPath, "utf-8"));
+    // switchTo 允许自定义模型：未列入 models 的模型会补入，保证保存-重载一致
     expect(onDisk.llm).toEqual({
       thinkingLevel: "low",
       providers: {
         deepseek: {
           baseUrl: "https://api.deepseek.com/v1",
           apiKey: "sk",
-          models: ["deepseek-chat"],
+          models: ["deepseek-chat", "deepseek-reasoner"],
         },
       },
       defaultProvider: "deepseek",
@@ -351,6 +352,68 @@ describe("saveProviderRegistry", () => {
     expect(reloaded.apiKey).toBe("sk-ds");
     expect(reloaded.baseUrl).toBe("https://api.deepseek.com/v1");
     expect(reloaded.model).toBe("deepseek-chat");
+  });
+
+  it("双层旧格式保存时保留全局 Provider，且项目 Provider 只写入项目层", async () => {
+    const globalPath = join(dir, "global.json");
+    const projectPath = join(dir, "project.json");
+    writeFileSync(
+      globalPath,
+      JSON.stringify({
+        llm: {
+          baseUrl: "https://api.openai.com/v1",
+          apiKey: "sk-global-openai",
+          model: "gpt-4o",
+        },
+      }),
+    );
+    writeFileSync(
+      projectPath,
+      JSON.stringify({
+        llm: {
+          baseUrl: "https://api.deepseek.com/v1",
+          apiKey: "sk-project-deepseek",
+          model: "deepseek-chat",
+        },
+      }),
+    );
+    const channels = createMockChannels();
+    const registry = loadLlmProviderRegistry(channels, globalPath, projectPath);
+    expect(registry).toBeDefined();
+    expect(registry?.getProviderNames()).toEqual(["deepseek", "openai"]);
+    expect(registry?.getDefaultProvider()).toBe("deepseek");
+
+    registry!.switchTo("openai", "gpt-4o");
+    saveProviderRegistry(registry!, channels, globalPath, projectPath);
+
+    const globalOnDisk = JSON.parse(readFileSync(globalPath, "utf-8"));
+    expect(globalOnDisk.llm.providers).toEqual({
+      openai: {
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk-global-openai",
+        models: ["gpt-4o"],
+      },
+    });
+    expect(globalOnDisk.llm.providers.deepseek).toBeUndefined();
+    expect(globalOnDisk.llm.apiKey).toBeUndefined();
+
+    const projectOnDisk = JSON.parse(readFileSync(projectPath, "utf-8"));
+    expect(projectOnDisk.llm.providers).toEqual({
+      deepseek: {
+        baseUrl: "https://api.deepseek.com/v1",
+        apiKey: "sk-project-deepseek",
+        models: ["deepseek-chat"],
+      },
+    });
+    expect(projectOnDisk.llm.defaultProvider).toBe("openai");
+    expect(projectOnDisk.llm.defaultModel).toBe("gpt-4o");
+    expect(projectOnDisk.llm.apiKey).toBeUndefined();
+    expect(projectOnDisk.llm.baseUrl).toBeUndefined();
+    expect(projectOnDisk.llm.model).toBeUndefined();
+
+    const reloaded = await loadLlmConfig(channels, globalPath, projectPath);
+    expect(reloaded.apiKey).toBe("sk-global-openai");
+    expect(reloaded.model).toBe("gpt-4o");
   });
 
   it("项目层未声明默认项时不写入项目文件", () => {

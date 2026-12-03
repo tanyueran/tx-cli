@@ -94,20 +94,28 @@ export class ProviderRegistry {
 
   /**
    * 切换到指定 provider 和模型
+   *
+   * 允许自定义模型：模型未列在 provider.models 中时自动补入列表，
+   * 保证保存配置后重新加载仍解析到当前选择，而不是回退到 models[0]
    * @param {string} providerName - 目标 provider 名称
    * @param {string} model - 目标模型名称
    * @returns {void}
    * @throws {CliError} provider 不存在或模型为空时抛出
    */
   switchTo(providerName: string, model: string): void {
-    if (!this.config.providers[providerName]) {
+    const provider = this.config.providers[providerName];
+    if (!provider) {
       throw new CliError(`Provider "${providerName}" 不存在`);
     }
-    if (!model.trim()) {
+    const targetModel = model.trim();
+    if (!targetModel) {
       throw new CliError("模型名称不能为空");
     }
+    if (!provider.models.includes(targetModel)) {
+      provider.models.push(targetModel);
+    }
     this.config.defaultProvider = providerName;
-    this.config.defaultModel = model.trim();
+    this.config.defaultModel = targetModel;
   }
 
   /**

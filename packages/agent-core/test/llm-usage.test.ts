@@ -2,10 +2,13 @@ import { describe, it, expect } from "vitest";
 import {
   addUsage,
   createEmptyUsage,
+  createUsageAccumulator,
   estimateCost,
   formatCost,
   formatTokenCount,
+  formatUsageCost,
   formatUsageSummary,
+  formatUsageSummaryWithCost,
   isEmptyUsage,
 } from "@tanyueran/agent-core/llm/usage";
 import type { LlmPricing, TokenUsage } from "@tanyueran/agent-core/llm/types";
@@ -82,6 +85,45 @@ describe("token 用量工具", () => {
     expect(formatUsageSummary(usage, pricing)).toBe(
       "输入 1k · 输出 0 · 约 $0.0020",
     );
+  });
+
+  it("累计费用按每次用量发生时的单价记录，切换 Provider 后不重算历史", () => {
+    const accumulator = createUsageAccumulator();
+    const usage = makeUsage(1_000_000, 0);
+
+    accumulator.add(usage, { inputPerMillion: 2, currency: "¥" });
+    // 模拟 /model 切换到另一 Provider，新单价高出 10 倍
+    accumulator.add(usage, { inputPerMillion: 20, currency: "$" });
+
+    expect(accumulator.current).toEqual(makeUsage(2_000_000, 0));
+    expect(accumulator.cost).toEqual({ byCurrency: { "¥": 2, $: 20 }, unpricedTokens: 0 });
+    expect(formatUsageSummaryWithCost(accumulator.current, accumulator.cost)).toBe(
+      "输入 2M · 输出 0 · ¥2.00 + $20.00",
+    );
+  });
+
+  it("无单价的用量计入未计价 token，不混入金额", () => {
+    const accumulator = createUsageAccumulator();
+
+    accumulator.add(makeUsage(1000, 0));
+    accumulator.add(makeUsage(1_000_000, 0), { inputPerMillion: 3, currency: "¥" });
+
+    expect(accumulator.cost).toEqual({ byCurrency: { "¥": 3 }, unpricedTokens: 1000 });
+    expect(formatUsageCost(accumulator.cost)).toBe("¥3.00（含未计价用量）");
+    expect(
+      formatUsageSummaryWithCost(accumulator.current, accumulator.cost),
+    ).toBe("输入 1M · 输出 0 · 约 ¥3.00（含未计价用量）");
+  });
+
+  it("reset 同时清零用量与累计费用", () => {
+    const accumulator = createUsageAccumulator();
+    accumulator.add(makeUsage(1_000_000, 0), { inputPerMillion: 2, currency: "¥" });
+
+    accumulator.reset();
+
+    expect(accumulator.current).toEqual(createEmptyUsage());
+    expect(accumulator.cost).toEqual({ byCurrency: {}, unpricedTokens: 0 });
+    expect(formatUsageCost(accumulator.cost)).toBeUndefined();
   });
 
   it("非法单价字段按未配置处理", () => {

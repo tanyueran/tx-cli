@@ -101,6 +101,7 @@ async function makeSession(options?: {
   attachResult?: ReturnType<typeof makeAttachResult>;
   thinkingLevel?: LlmConfig["thinkingLevel"];
   cliLevel?: "off" | "low" | "medium" | "high";
+  llmConfig?: Partial<LlmConfig>;
 }) {
   vi.mocked(createConversationRuntime).mockResolvedValue(makeRuntime());
   vi.mocked(attachSubAgentIfEnabled).mockReturnValue(
@@ -113,7 +114,11 @@ async function makeSession(options?: {
   } as never);
   const channels = createMockChannels();
   const session = await ConversationSession.create({
-    llmConfig: { ...makeLlmConfig(), thinkingLevel: options?.thinkingLevel },
+    llmConfig: {
+      ...makeLlmConfig(),
+      ...options?.llmConfig,
+      thinkingLevel: options?.thinkingLevel,
+    },
     modeConfig: {
       basePrompt: "基础人设",
       modeLabel: "对话模式",
@@ -174,6 +179,33 @@ describe("ConversationSession.runTurn", () => {
     expect(session.history).toHaveLength(1);
 
     await session.runTurn("第二个问题");
+    expect(session.usage.current).toEqual(makeUsage(200, 40));
+  });
+
+  it("切换模型后费用按发生时单价分别累计，历史不被新单价重算", async () => {
+    const { session } = await makeSession({
+      llmConfig: {
+        pricing: { inputPerMillion: 1_000_000, outputPerMillion: 0, currency: "¥" },
+      },
+    });
+
+    const first = await session.runTurn("第一轮");
+    expect(first.turnCost).toEqual({ byCurrency: { "¥": 100 }, unpricedTokens: 0 });
+
+    // 模拟 /model 切到另一 Provider：单价与币种同时变化
+    session.switchModel({
+      ...makeLlmConfig(),
+      model: "other-model",
+      pricing: { inputPerMillion: 2_000_000, outputPerMillion: 0, currency: "$" },
+    });
+    const second = await session.runTurn("第二轮");
+
+    expect(second.turnCost).toEqual({ byCurrency: { $: 200 }, unpricedTokens: 0 });
+    expect(session.usage.cost).toEqual({
+      byCurrency: { "¥": 100, $: 200 },
+      unpricedTokens: 0,
+    });
+    // token 正常合并，但费用保留各自单价算出的金额
     expect(session.usage.current).toEqual(makeUsage(200, 40));
   });
 

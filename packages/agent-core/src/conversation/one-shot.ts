@@ -22,6 +22,7 @@ import type {
   ThinkingLevel,
   ThinkingStyle,
   TokenUsage,
+  UsageCost,
 } from "../llm/types";
 
 /** runOneShotConversation 入参对象 */
@@ -89,19 +90,21 @@ function resolveOneShotThinking(
  * 单次会话收尾：补换行避免后续输出粘在残缺的流式输出之后，再打印本次用量表格
  * 服务未返回 usage（无有效用量）时不输出噪音
  * @param {TokenUsage} usage - 本次会话累计用量（含子 Agent）
- * @param {LlmPricing} [pricing] - 费用单价配置
+ * @param {UsageCost} cost - 按发生时单价累计的费用
+ * @param {LlmPricing} [pricing] - 费用单价配置（cost 缺省信息时的兜底展示）
  * @param {OutputChannel} output - 输出通道
  * @returns {void}
  */
 function printOneShotUsage(
   usage: TokenUsage,
+  cost: UsageCost,
   pricing: LlmPricing | undefined,
   output: OutputChannel,
 ): void {
   output.ensureNewline();
   if (!isEmptyUsage(usage)) {
     output.usage({
-      rows: [{ label: "本次", usage, emphasis: true }],
+      rows: [{ label: "本次", usage, cost, emphasis: true }],
       pricing,
     });
   }
@@ -168,7 +171,9 @@ export async function runOneShotConversation({
       output,
     });
     // 子 Agent 的 LLM 用量计入「本次」统计
-    handle?.setUsageReporter((delta) => usage.add(delta));
+    handle?.setUsageReporter((delta, deltaPricing) =>
+      usage.add(delta, deltaPricing),
+    );
     // 步骤 5：执行唯一的对话回合；工具集单一事实源为 runtime.assembly（已含子 Agent 增量），
     // 历史仅在本函数内存活，不跨次共享
     const history: ResponseHistoryItem[] = [];
@@ -183,13 +188,13 @@ export async function runOneShotConversation({
       advertisedTools: runtime.assembly.advertisedTools,
       maxIterations: modeConfig.maxIterations,
       output,
-      onUsage: (delta) => usage.add(delta),
+      onUsage: (delta) => usage.add(delta, llmConfig.pricing),
       // 压缩摘要请求的用量同样计入「本次」统计，且不参与 lastInputTokens 口径
-      onCompactionUsage: (delta) => usage.add(delta),
+      onCompactionUsage: (delta) => usage.add(delta, llmConfig.pricing),
     });
   } finally {
     // 步骤 6：收尾（补换行 + 用量表格），随后释放运行时
-    printOneShotUsage(usage.current, llmConfig.pricing, output);
+    printOneShotUsage(usage.current, usage.cost, llmConfig.pricing, output);
     await disposeConversationRuntime(runtime);
   }
 }

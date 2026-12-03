@@ -9,7 +9,9 @@ import { mergeRecords } from "@tanyueran/agent-common";
 import type { SessionChannels } from "../channels";
 import { runSetupWizard } from "./config-wizard";
 import {
+  hasUsableProviderRecords,
   mergeProviderRecords,
+  migrateLegacyProviderConfig,
   migrateLlmConfig,
 } from "./provider-config";
 import { ProviderRegistry } from "./provider-registry";
@@ -18,6 +20,7 @@ import type {
   LlmConfig,
   LlmContextConfig,
   LlmPricing,
+  MultiProviderConfig,
   ThinkingLevel,
   ThinkingStyle,
 } from "./types";
@@ -180,6 +183,14 @@ function mergeContextConfig(
   return { ...globalCtx, ...projectCtx };
 }
 
+/** 两级配置源的解析结果：生效配置与全局原始 llm 段 */
+interface ResolvedConfigSources {
+  /** 按优先级合并后的生效配置 */
+  partialLlmConfig: LlmSection;
+  /** 全局配置文件中的原始 llm 段，用于保留未进入生效配置的旧格式 Provider */
+  globalLlm?: LlmSection;
+}
+
 /**
  * 按优先级合并两级配置文件的 llm 段：项目配置 > 全局配置
  *
@@ -187,56 +198,95 @@ function mergeContextConfig(
  * @param {string} globalPath - 全局配置文件路径
  * @param {string | undefined} projectPath - 项目配置文件路径（缺省跳过项目层）
  * @param {SessionChannels} channels - 会话通道集合
- * @returns {LlmSection} 解析结果，任一项都可能为空
+ * @returns {ResolvedConfigSources} 生效配置与全局原始配置
  */
 function resolveConfigFromSources(
   globalPath: string,
   projectPath: string | undefined,
   channels: SessionChannels,
-): LlmSection {
+): ResolvedConfigSources {
   const globalLlm = readLlmFileConfig(globalPath, channels).llm;
   const projectLlm = projectPath
     ? readLlmFileConfig(projectPath, channels).llm
     : undefined;
   return {
-    apiKey:
-      normalizeText(projectLlm?.apiKey) ?? normalizeText(globalLlm?.apiKey),
-    baseUrl:
-      normalizeText(projectLlm?.baseUrl) ?? normalizeText(globalLlm?.baseUrl),
-    model: normalizeText(projectLlm?.model) ?? normalizeText(globalLlm?.model),
-    // 多 provider 配置：同名 provider 由项目层整体覆盖，默认项项目优先
-    providers: mergeProviderRecords(
-      globalLlm?.providers,
-      projectLlm?.providers,
-    ),
-    defaultProvider:
-      normalizeText(projectLlm?.defaultProvider) ??
-      normalizeText(globalLlm?.defaultProvider),
-    defaultModel:
-      normalizeText(projectLlm?.defaultModel) ??
-      normalizeText(globalLlm?.defaultModel),
-    thinkingLevel: (projectLlm?.thinkingLevel ?? globalLlm?.thinkingLevel) as
-      | ThinkingLevel
-      | undefined,
-    thinkingStyle: (projectLlm?.thinkingStyle ?? globalLlm?.thinkingStyle) as
-      | ThinkingStyle
-      | undefined,
-    thinkingEffortMap:
-      projectLlm?.thinkingEffortMap || globalLlm?.thinkingEffortMap
-        ? mergeRecords(
-            globalLlm?.thinkingEffortMap ?? {},
-            projectLlm?.thinkingEffortMap ?? {},
-          )
-        : undefined,
-    // 单价配置整体覆盖（项目 > 全局），非法字段在校验时丢弃
-    pricing: normalizePricing(projectLlm?.pricing ?? globalLlm?.pricing, channels),
-    // 上下文压缩配置逐字段合并（项目覆盖全局），非法字段在校验时丢弃
-    context: mergeContextConfig(
-      globalLlm?.context,
-      projectLlm?.context,
-      channels,
-    ),
+    partialLlmConfig: {
+      apiKey:
+        normalizeText(projectLlm?.apiKey) ?? normalizeText(globalLlm?.apiKey),
+      baseUrl:
+        normalizeText(projectLlm?.baseUrl) ?? normalizeText(globalLlm?.baseUrl),
+      model:
+        normalizeText(projectLlm?.model) ?? normalizeText(globalLlm?.model),
+      // 多 provider 配置：同名 provider 由项目层整体覆盖，默认项项目优先
+      providers: mergeProviderRecords(
+        globalLlm?.providers,
+        projectLlm?.providers,
+      ),
+      defaultProvider:
+        normalizeText(projectLlm?.defaultProvider) ??
+        normalizeText(globalLlm?.defaultProvider),
+      defaultModel:
+        normalizeText(projectLlm?.defaultModel) ??
+        normalizeText(globalLlm?.defaultModel),
+      thinkingLevel: (projectLlm?.thinkingLevel ?? globalLlm?.thinkingLevel) as
+        | ThinkingLevel
+        | undefined,
+      thinkingStyle: (projectLlm?.thinkingStyle ?? globalLlm?.thinkingStyle) as
+        | ThinkingStyle
+        | undefined,
+      thinkingEffortMap:
+        projectLlm?.thinkingEffortMap || globalLlm?.thinkingEffortMap
+          ? mergeRecords(
+              globalLlm?.thinkingEffortMap ?? {},
+              projectLlm?.thinkingEffortMap ?? {},
+            )
+          : undefined,
+      // 单价配置整体覆盖（项目 > 全局），非法字段在校验时丢弃
+      pricing: normalizePricing(
+        projectLlm?.pricing ?? globalLlm?.pricing,
+        channels,
+      ),
+      // 上下文压缩配置逐字段合并（项目覆盖全局），非法字段在校验时丢弃
+      context: mergeContextConfig(
+        globalLlm?.context,
+        projectLlm?.context,
+        channels,
+      ),
+    },
+    globalLlm,
   };
+}
+
+/**
+ * 迁移合并后的配置，并补入被项目旧格式覆盖的全局旧格式 Provider
+ * 项目层同名 Provider 优先，全局同名配置不覆盖项目配置
+ * @param {LlmSection} partialLlmConfig - 两级配置合并后的生效 llm 段
+ * @param {LlmSection | undefined} globalLlm - 全局原始 llm 段
+ * @param {SessionChannels} channels - 会话通道集合（告警出口）
+ * @returns {MultiProviderConfig | undefined} 包含两层旧格式 Provider 的配置
+ */
+function migrateWithGlobalLegacyProviders(
+  partialLlmConfig: LlmSection,
+  globalLlm: LlmSection | undefined,
+  channels: SessionChannels,
+): MultiProviderConfig | undefined {
+  const merged = migrateLlmConfig(partialLlmConfig, channels);
+  if (!globalLlm || hasUsableProviderRecords(globalLlm)) {
+    return merged;
+  }
+  const globalLegacy = migrateLegacyProviderConfig(globalLlm);
+  if (!globalLegacy) {
+    return merged;
+  }
+  if (!merged) {
+    return globalLegacy;
+  }
+  for (const [name, provider] of Object.entries(globalLegacy.providers)) {
+    if (merged.providers[name] === undefined) {
+      merged.providers[name] = provider;
+    }
+  }
+  return merged;
 }
 
 /**
@@ -323,12 +373,16 @@ export async function loadLlmRuntimeConfig(
   globalPath: string = resolveGlobalConfigPath(),
   projectPath: string = resolveProjectConfigPath(process.cwd()),
 ): Promise<LlmRuntimeConfig> {
-  const partialLlmConfig = resolveConfigFromSources(
+  const { partialLlmConfig, globalLlm } = resolveConfigFromSources(
     globalPath,
     projectPath,
     channels,
   );
-  const multiProviderConfig = migrateLlmConfig(partialLlmConfig, channels);
+  const multiProviderConfig = migrateWithGlobalLegacyProviders(
+    partialLlmConfig,
+    globalLlm,
+    channels,
+  );
   const registry = multiProviderConfig
     ? new ProviderRegistry(multiProviderConfig)
     : undefined;
@@ -434,12 +488,16 @@ export function loadLlmProviderRegistry(
   globalPath: string = resolveGlobalConfigPath(),
   projectPath: string = resolveProjectConfigPath(process.cwd()),
 ): ProviderRegistry | undefined {
-  const partialLlmConfig = resolveConfigFromSources(
+  const { partialLlmConfig, globalLlm } = resolveConfigFromSources(
     globalPath,
     projectPath,
     channels,
   );
-  const multiProviderConfig = migrateLlmConfig(partialLlmConfig, channels);
+  const multiProviderConfig = migrateWithGlobalLegacyProviders(
+    partialLlmConfig,
+    globalLlm,
+    channels,
+  );
   return multiProviderConfig
     ? new ProviderRegistry(multiProviderConfig)
     : undefined;
@@ -467,17 +525,32 @@ export function saveProviderRegistry(
   projectPath: string = resolveProjectConfigPath(process.cwd()),
 ): void {
   const existingLlm = asRecord(readGlobalConfig(configPath).configData.llm);
+  const existingLlmConfig = existingLlm as LlmSection;
   const existingGlobalProviders = asRecord(existingLlm.providers);
+  const existingGlobalLegacyProviders = hasUsableProviderRecords(existingLlmConfig)
+    ? {}
+    : migrateLegacyProviderConfig(existingLlmConfig)?.providers ?? {};
   const snapshot = registry.getConfig();
   const desiredProviders = snapshot.providers;
   const hasProject = Boolean(projectPath && projectPath !== configPath);
   const projectLlm = hasProject
     ? asRecord(readGlobalConfig(projectPath).configData.llm)
     : {};
+  const projectLlmConfig = projectLlm as LlmSection;
   const projectProviders = hasProject ? asRecord(projectLlm.providers) : {};
+  const projectLegacyProviders =
+    hasProject && !hasUsableProviderRecords(projectLlmConfig)
+      ? migrateLegacyProviderConfig(projectLlmConfig)?.providers ?? {}
+      : {};
+  const projectOwnedProviderNames = new Set([
+    ...Object.keys(projectProviders),
+    ...Object.keys(projectLegacyProviders),
+  ]);
+  const projectUsesLegacyFormat = Object.keys(projectLegacyProviders).length > 0;
   const projectDeclaresDefaults =
     projectLlm.defaultProvider !== undefined ||
-    projectLlm.defaultModel !== undefined;
+    projectLlm.defaultModel !== undefined ||
+    projectUsesLegacyFormat;
   // 删除 Provider 后默认 provider 可能失效：落盘前校正，避免下次启动得到悬空的默认组合；
   // provider 未变化时保留调用方显式切换的模型，由装载阶段统一校验模型归属
   const providerNames = Object.keys(desiredProviders);
@@ -494,9 +567,11 @@ export function saveProviderRegistry(
   // 已从注册表删除的 Provider 不再写入全局层
   const nextGlobalProviders: Record<string, unknown> = {};
   for (const [name, provider] of Object.entries(desiredProviders)) {
-    if (projectProviders[name] !== undefined) {
-      if (existingGlobalProviders[name] !== undefined) {
-        nextGlobalProviders[name] = existingGlobalProviders[name];
+    if (projectOwnedProviderNames.has(name)) {
+      const existingGlobalProvider =
+        existingGlobalProviders[name] ?? existingGlobalLegacyProviders[name];
+      if (existingGlobalProvider !== undefined) {
+        nextGlobalProviders[name] = existingGlobalProvider;
       }
       continue;
     }
@@ -518,9 +593,9 @@ export function saveProviderRegistry(
   if (hasProject) {
     // 项目层：只更新已存在的同名 Provider，并移除已被删除的 Provider
     const nextProjectProviders: Record<string, unknown> = {};
-    let projectProvidersChanged = false;
+    let projectProvidersChanged = projectUsesLegacyFormat;
     for (const [name, provider] of Object.entries(desiredProviders)) {
-      if (projectProviders[name] === undefined) {
+      if (!projectOwnedProviderNames.has(name)) {
         continue;
       }
       nextProjectProviders[name] = provider;
@@ -528,7 +603,7 @@ export function saveProviderRegistry(
         projectProvidersChanged = true;
       }
     }
-    for (const name of Object.keys(projectProviders)) {
+    for (const name of projectOwnedProviderNames) {
       if (desiredProviders[name] === undefined) {
         projectProvidersChanged = true;
       }
@@ -541,6 +616,12 @@ export function saveProviderRegistry(
       if (projectDeclaresDefaults) {
         nextProjectLlm.defaultProvider = defaultProvider;
         nextProjectLlm.defaultModel = defaultModel;
+      }
+      if (projectUsesLegacyFormat) {
+        // 项目旧格式已迁入 providers，删除旧字段避免下次加载产生二义性
+        delete nextProjectLlm.apiKey;
+        delete nextProjectLlm.baseUrl;
+        delete nextProjectLlm.model;
       }
       updateConfigSection("llm", nextProjectLlm, projectPath);
       savedPaths.push(projectPath);

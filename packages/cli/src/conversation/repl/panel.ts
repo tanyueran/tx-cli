@@ -9,9 +9,15 @@ import {
   describePricing,
   formatElapsed,
   formatUsageSummary,
+  formatUsageSummaryWithCost,
   isEmptyUsage,
 } from "@tanyueran/agent-core";
-import type { LlmPricing, ThinkingLevel, TokenUsage } from "@tanyueran/agent-core";
+import type {
+  LlmPricing,
+  ThinkingLevel,
+  TokenUsage,
+  UsageCost,
+} from "@tanyueran/agent-core";
 import type { OutputChannel } from "@tanyueran/agent-core";
 import type { ReplOptions } from "./state";
 import type { SlashCommand } from "./slash-commands";
@@ -37,14 +43,18 @@ function padPanelLabel(label: string): string {
  * 打印本轮与累计 token 用量：拆成两行并对齐标签，本轮高亮、累计弱化，避免混在一行难以区分
  * 服务未返回 usage（本轮无数据）时不输出噪音
  * @param {TokenUsage} turnUsage - 本轮累计用量（可能包含 agentic 循环的多轮请求）
+ * @param {UsageCost} turnCost - 本轮按发生时单价累计的费用
  * @param {TokenUsage} totalUsage - 会话累计用量
- * @param {LlmPricing | undefined} pricing - 费用单价配置，未配置时只展示 token
+ * @param {UsageCost} totalCost - 会话累计费用（按发生时单价累计，跨 Provider 不重算）
+ * @param {LlmPricing | undefined} pricing - 当前单价配置，仅作行内费用缺省时的兜底
  * @param {OutputChannel} output - 输出通道
  * @returns {void}
  */
 export function printTurnUsage(
   turnUsage: TokenUsage,
+  turnCost: UsageCost,
   totalUsage: TokenUsage,
+  totalCost: UsageCost,
   pricing: LlmPricing | undefined,
   output: OutputChannel,
 ): void {
@@ -54,8 +64,8 @@ export function printTurnUsage(
   // 表格展示本轮与累计：标签列对齐，本轮高亮、累计弱化
   output.usage({
     rows: [
-      { label: "本轮", usage: turnUsage, emphasis: true },
-      { label: "累计", usage: totalUsage },
+      { label: "本轮", usage: turnUsage, cost: turnCost, emphasis: true },
+      { label: "累计", usage: totalUsage, cost: totalCost },
     ],
     pricing,
   });
@@ -71,6 +81,7 @@ export function printTurnUsage(
  * @param {ThinkingLevel} thinkingLevel - 初始思考档位
  * @param {SlashCommand[]} commands - 斜杠命令注册表
  * @param {TokenUsage} usage - 当前会话累计用量
+ * @param {UsageCost} usageCost - 当前会话累计费用（按发生时单价累计）
  * @param {OutputChannel} output - 输出通道
  * @returns {void}
  */
@@ -79,6 +90,7 @@ export function printReadyPanel(
   thinkingLevel: ThinkingLevel,
   commands: SlashCommand[],
   usage: TokenUsage,
+  usageCost: UsageCost,
   output: OutputChannel,
 ): void {
   const { llmConfig, runtime } = options.session;
@@ -87,7 +99,7 @@ export function printReadyPanel(
 
   const usageText = isEmptyUsage(usage)
     ? `${formatUsageSummary(usage)} · ${describePricing(llmConfig.pricing)}`
-    : `累计 ${formatUsageSummary(usage, llmConfig.pricing)}`;
+    : `累计 ${formatUsageSummaryWithCost(usage, usageCost)}`;
   const rows: Array<[string, string]> = [
     ["模式", options.modeLabel],
     ["模型", `${llmConfig.model} · 思考 ${thinkingLevel}`],

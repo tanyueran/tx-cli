@@ -3,7 +3,7 @@
  * 纯计算模块，不做 IO；供对话层（REPL / 单次会话）展示每轮与累计用量；
  * 终端专用的用量表格对齐与着色在 cli 包（core 只产出语义化数据与纯文本）
  */
-import type { LlmPricing, TokenUsage } from "./types";
+import type { LlmPricing, TokenUsage, UsageCost } from "./types";
 
 /**
  * 创建零值用量
@@ -46,12 +46,61 @@ export function isEmptyUsage(usage: TokenUsage): boolean {
   );
 }
 
+/**
+ * 创建零值累计费用
+ * @returns {UsageCost} 无费用、无未计价用量的初始值
+ */
+export function createEmptyUsageCost(): UsageCost {
+  return { byCurrency: {}, unpricedTokens: 0 };
+}
+
+/**
+ * 按发生时的单价累计一次费用：无可用单价的用量计入未计价 token，不混入金额
+ * @param {UsageCost} base - 当前累计费用
+ * @param {TokenUsage} delta - 本次新增用量
+ * @param {LlmPricing | undefined} pricing - 本次用量发生时的单价配置
+ * @returns {UsageCost} 新的累计费用（不修改入参）
+ */
+export function addUsageCost(
+  base: UsageCost,
+  delta: TokenUsage,
+  pricing: LlmPricing | undefined,
+): UsageCost {
+  const amount = estimateCost(delta, pricing);
+  if (amount === undefined) {
+    const tokens =
+      delta.totalTokens || delta.inputTokens + delta.outputTokens;
+    if (tokens === 0) {
+      return base;
+    }
+    return {
+      byCurrency: { ...base.byCurrency },
+      unpricedTokens: base.unpricedTokens + tokens,
+    };
+  }
+  const currency = pricing?.currency?.trim() || "¥";
+  return {
+    byCurrency: {
+      ...base.byCurrency,
+      [currency]: (base.byCurrency[currency] ?? 0) + amount,
+    },
+    unpricedTokens: base.unpricedTokens,
+  };
+}
+
 /** 用量累加器：多来源 usage 汇入同一份累计，避免「x = addUsage(x, u)」散落各处 */
 export interface UsageAccumulator {
-  /** 累加一条用量 */
-  add(delta: TokenUsage): void;
+  /**
+   * 累加一条用量，并按发生时的单价记录费用增量
+   * @param {TokenUsage} delta - 新增用量
+   * @param {LlmPricing} [pricing] - 该次用量发生时的单价，缺省视为未计价
+   * @returns {void}
+   */
+  add(delta: TokenUsage, pricing?: LlmPricing): void;
   /** 当前累计值（只读快照，每次访问返回最新累计） */
   readonly current: TokenUsage;
+  /** 累计费用（按发生时单价记录，切换 Provider 不会重算历史） */
+  readonly cost: UsageCost;
   /** 清零（REPL /clear 重置会话统计时使用） */
   reset(): void;
 }
@@ -62,15 +111,21 @@ export interface UsageAccumulator {
  */
 export function createUsageAccumulator(): UsageAccumulator {
   let current = createEmptyUsage();
+  let cost = createEmptyUsageCost();
   return {
-    add: (delta) => {
+    add: (delta, pricing) => {
       current = addUsage(current, delta);
+      cost = addUsageCost(cost, delta, pricing);
     },
     get current() {
       return current;
     },
+    get cost() {
+      return cost;
+    },
     reset: () => {
       current = createEmptyUsage();
+      cost = createEmptyUsageCost();
     },
   };
 }
@@ -177,6 +232,47 @@ export function formatUsageSummary(
     return tokens;
   }
   return `${tokens} · 约 ${formatCost(cost, pricing?.currency)}`;
+}
+
+/**
+ * 格式化累计费用：按币种分别展示（多币种不合并），存在未计价用量时追加提示
+ * @param {UsageCost} cost - 累计费用
+ * @returns {string | undefined} 形如「¥1.20」「¥1.20 + $0.30」的文本；无任何信息时为 undefined
+ */
+export function formatUsageCost(cost: UsageCost): string | undefined {
+  const entries = Object.entries(cost.byCurrency);
+  const unpricedNote = cost.unpricedTokens > 0 ? "（含未计价用量）" : "";
+  if (entries.length === 0) {
+    return cost.unpricedTokens > 0 ? "未计价" : undefined;
+  }
+  return (
+    entries.map(([currency, amount]) => formatCost(amount, currency)).join(" + ") +
+    unpricedNote
+  );
+}
+
+/**
+ * 格式化用量摘要（按发生时单价累计的费用）：输入/输出 token + 各币种累计金额
+ * 与 formatUsageSummary 的区别是不再依赖「当前单价」，避免跨 Provider 重算历史
+ * @param {TokenUsage} usage - 累计用量
+ * @param {UsageCost} cost - 按发生时单价累计的费用
+ * @returns {string} 形如「输入 1.2k · 输出 456 · 约 ¥0.0123」的文本
+ */
+export function formatUsageSummaryWithCost(
+  usage: TokenUsage,
+  cost: UsageCost,
+): string {
+  const tokens = `输入 ${formatTokenCount(usage.inputTokens)} · 输出 ${formatTokenCount(usage.outputTokens)}`;
+  const entries = Object.entries(cost.byCurrency);
+  const unpricedNote = cost.unpricedTokens > 0 ? "（含未计价用量）" : "";
+  if (entries.length === 0) {
+    return `${tokens}${unpricedNote}`;
+  }
+  const amountText = entries
+    .map(([currency, amount]) => formatCost(amount, currency))
+    .join(" + ");
+  const prefix = entries.length === 1 ? "约 " : "";
+  return `${tokens} · ${prefix}${amountText}${unpricedNote}`;
 }
 
 /**
