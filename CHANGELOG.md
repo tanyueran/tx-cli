@@ -1,3 +1,16 @@
+## [0.13.0](https://github.com/tanyueran/tx-cli/compare/@tanyueran/cli@0.12.1...@tanyueran/cli@0.13.0) (2026-12-03)
+
+### Features
+
+* **llm:** 支持多 Provider 配置与模型切换 ([88503d2](https://github.com/tanyueran/tx-cli/commit/88503d2fa2a609f4739602cda33aa9bfb051a326))
+
+### Bug Fixes
+
+* **cli:** /think 每次执行读取当前思考风格 ([8521749](https://github.com/tanyueran/tx-cli/commit/8521749515c4387b801f3fc0b8f43850fe68d439))
+* **llm:** 修复多 Provider 切换配置残留与持久化失效 ([9072239](https://github.com/tanyueran/tx-cli/commit/90722393702662f88c578d2e4e77ce5bdf387c9d))
+* **llm:** 修复多 Provider 配置分层、子 Agent 切换与累计费用统计 ([a302600](https://github.com/tanyueran/tx-cli/commit/a302600f826cebe786675f974752c82fb2622208))
+* **llm:** 校验默认模型并修正多 Provider 配置分层保存 ([a7f889a](https://github.com/tanyueran/tx-cli/commit/a7f889a8351b393dffae9cec08e789458689451e))
+* 修正 changelog 生成逻辑与 0.12.0 tag 指向 ([625bc0b](https://github.com/tanyueran/tx-cli/commit/625bc0b313b220a0105a95c29b681f7335bbdd2b))
 ## [0.12.1](https://github.com/tanyueran/tx-cli/compare/@tanyueran/cli@0.12.0...@tanyueran/cli@0.12.1) (2026-11-26)
 
 ### Documentation
