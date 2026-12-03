@@ -33,6 +33,7 @@ import type {
   ThinkingLevel,
   ThinkingStyle,
   TokenUsage,
+  UsageCost,
 } from "../../llm/types";
 import { CancelError, CliError } from "@tanyueran/agent-common";
 import { attachSubAgentIfEnabled } from "../sub-agent/attach";
@@ -51,6 +52,8 @@ import { writeSessionMarkdown } from "./session-export";
 export interface ConversationTurnResult {
   /** 本轮累计用量（含 agentic 循环的多次请求与子 Agent） */
   turnUsage: TokenUsage;
+  /** 本轮费用（按每次用量发生时的单价累计，跨 Provider 不重算） */
+  turnCost: UsageCost;
   /** 回合结局：completed 正常完成；cancelled 用户取消（历史已回滚）；failed 可预期业务错误（已提示） */
   status: "completed" | "cancelled" | "failed";
 }
@@ -262,6 +265,7 @@ export class ConversationSession {
       model: this.options.llmConfig.model,
       thinkingLevel: this.level.current,
       usage: this.usage.current,
+      cost: this.usage.cost,
       pricing: this.options.llmConfig.pricing,
     });
   }
@@ -292,9 +296,10 @@ export class ConversationSession {
     const historyStart = this.history.length;
     // 回合开始前设置子 Agent 用量上报器：子 Agent 用量计入本轮与累计，
     // 但不覆盖 lastInputTokens（压缩阈值只按主会话请求口径判断）
-    this.subAgentHandle?.setUsageReporter((usage) => {
-      turnUsage.add(usage);
-      this.usage.add(usage);
+    this.subAgentHandle?.setUsageReporter((usage, pricing) => {
+      // 单价由子 Agent 任务开始时冻结并回传，避免中途切换 Provider 后用新单价重算
+      turnUsage.add(usage, pricing);
+      this.usage.add(usage, pricing);
     });
     try {
       await executeConversationTurn({
@@ -310,16 +315,19 @@ export class ConversationSession {
           this.options.modeConfig.maxIterations ?? DEFAULT_MAX_ITERATIONS,
         output,
         onUsage: (usage) => {
-          turnUsage.add(usage);
-          this.usage.add(usage);
+          // 按本次请求发生时的单价累计，切换模型后历史费用不被重算
+          const pricing = this.options.llmConfig.pricing;
+          turnUsage.add(usage, pricing);
+          this.usage.add(usage, pricing);
           // 口径约定：lastInputTokens 只按真实请求更新（摘要请求不走此回调）
           this.lastInputTokens = usage.inputTokens;
         },
         // 压缩摘要请求的用量只计入统计：摘要 inputTokens ≈ 被压缩段原大小，
         // 回流 lastInputTokens 会让下一轮 compactBeforeTurn 误判而重复压缩
         onCompactionUsage: (usage) => {
-          turnUsage.add(usage);
-          this.usage.add(usage);
+          const pricing = this.options.llmConfig.pricing;
+          turnUsage.add(usage, pricing);
+          this.usage.add(usage, pricing);
         },
       });
       output.text("");
@@ -330,7 +338,11 @@ export class ConversationSession {
         this.history.length = historyStart;
         output.text("");
         output.warn("已取消本轮");
-        return { turnUsage: turnUsage.current, status: "cancelled" };
+        return {
+          turnUsage: turnUsage.current,
+          turnCost: turnUsage.cost,
+          status: "cancelled",
+        };
       }
       // 仅吞可预期的业务错误（网络、接口报错）；未预期错误仍上抛，避免代码 bug 被无限循环掩盖
       if (!(err instanceof CliError)) {
@@ -339,12 +351,20 @@ export class ConversationSession {
       // 换行避免错误提示接在残缺的流式输出之后
       output.text("");
       output.error(err.message);
-      return { turnUsage: turnUsage.current, status: "failed" };
+      return {
+        turnUsage: turnUsage.current,
+        turnCost: turnUsage.cost,
+        status: "failed",
+      };
     } finally {
       // 回合结束即撤销上报器：避免子 Agent 用量混入后续轮次统计
       this.subAgentHandle?.setUsageReporter(undefined);
     }
-    return { turnUsage: turnUsage.current, status: "completed" };
+    return {
+      turnUsage: turnUsage.current,
+      turnCost: turnUsage.cost,
+      status: "completed",
+    };
   }
 
   /**
@@ -400,8 +420,9 @@ export class ConversationSession {
       config: this.compactionConfig,
       lastInputTokens: this.lastInputTokens,
       onUsage: (usage) => {
-        turnUsage.add(usage);
-        this.usage.add(usage);
+        const pricing = this.options.llmConfig.pricing;
+        turnUsage.add(usage, pricing);
+        this.usage.add(usage, pricing);
       },
     });
     const notice = formatCompactionNotice(outcome);

@@ -278,7 +278,8 @@ describe("createSubAgentRunner", () => {
     await runner({ task: "分析 test 目录" });
 
     expect(first.output).toBe("结论");
-    expect(onUsage).toHaveBeenCalledWith(usage);
+    // 用量回调同时回传当次单价（未配置时为 undefined），会话层据此累计费用
+    expect(onUsage).toHaveBeenCalledWith(usage, undefined);
     // 子 Agent 的提示词带独立人设与技能清单
     expect(callArg(0).instructions).toContain("你是 tx-cli 的子 Agent");
     expect(callArg(0).instructions).toContain("- demo: 示例技能");
@@ -346,6 +347,67 @@ describe("createSubAgentRunner", () => {
       callId: "call_1",
       output: "文件内容",
     });
+  });
+
+  it("任务执行中切换 Provider 不影响当前任务，新任务读取最新配置", async () => {
+    const currentConfig: LlmConfig = {
+      ...llmConfig,
+      baseUrl: "https://old.example.com/v1",
+      model: "old-model",
+      pricing: { inputPerMillion: 2, currency: "¥" },
+    };
+    const requestConfigs: Array<{ baseUrl: string; model: string }> = [];
+    const extraBodyModels: unknown[] = [];
+    let requestIndex = 0;
+    streamResponseMock.mockImplementation(
+      async (options: Record<string, unknown>) => {
+        const requestConfig = options.llmConfig as LlmConfig;
+        requestConfigs.push({
+          baseUrl: requestConfig.baseUrl,
+          model: requestConfig.model,
+        });
+        extraBodyModels.push(options.extraBody);
+        requestIndex += 1;
+        if (requestIndex === 1) {
+          // 模拟主会话在后台子任务首轮请求后执行 /model
+          currentConfig.baseUrl = "https://new.example.com/v1";
+          currentConfig.model = "new-model";
+          currentConfig.pricing = { inputPerMillion: 9, currency: "$" };
+          return {
+            reply: "",
+            toolCalls: [{ callId: "call_1", name: "read_file", arguments: "{}" }],
+            usage,
+          };
+        }
+        return { reply: "结论", toolCalls: [], usage };
+      },
+    );
+    const runner = createSubAgentRunner({
+      llmConfig: currentConfig,
+      tools: [makeTool("read_file")],
+      extraBody: () => ({ model: currentConfig.model }),
+    });
+
+    const onUsage = vi.fn();
+    await runner({ task: "第一个任务" }, onUsage);
+    await runner({ task: "第二个任务" }, onUsage);
+
+    // 单价随用量回传：首任务两轮沿用旧单价，切换到新 Provider 后仅新任务使用新单价
+    expect(onUsage.mock.calls.map((call) => call[1])).toEqual([
+      { inputPerMillion: 2, currency: "¥" },
+      { inputPerMillion: 2, currency: "¥" },
+      { inputPerMillion: 9, currency: "$" },
+    ]);
+    expect(requestConfigs).toEqual([
+      { baseUrl: "https://old.example.com/v1", model: "old-model" },
+      { baseUrl: "https://old.example.com/v1", model: "old-model" },
+      { baseUrl: "https://new.example.com/v1", model: "new-model" },
+    ]);
+    expect(extraBodyModels).toEqual([
+      { model: "old-model" },
+      { model: "old-model" },
+      { model: "new-model" },
+    ]);
   });
 
   it("子 Agent 未给出文字结论时回传兜底说明", async () => {

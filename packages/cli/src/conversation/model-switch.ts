@@ -1,12 +1,16 @@
 /**
  * cli/conversation/model-switch：把 core 的 ProviderRegistry 桥接为 REPL 的 /model 能力
- * 切换动作依次更新注册表、当前会话配置与用户级配置文件，桌面端/云端可复用 core 的同类 API
+ * 切换动作先在注册表副本上完成并保存，成功后再更新运行中的注册表与当前会话，
+ * 桌面端/云端可复用 core 的同类 API
  */
-import { resolveLlmConfig, saveProviderRegistry } from "@tanyueran/agent-core";
+import {
+  ProviderRegistry,
+  resolveLlmConfig,
+  saveProviderRegistry,
+} from "@tanyueran/agent-core";
 import type {
   ConversationSession,
   LlmConfig,
-  ProviderRegistry,
   SessionChannels,
 } from "@tanyueran/agent-core";
 import type { ModelSwitcher } from "./repl/slash-commands";
@@ -47,10 +51,13 @@ export function createModelSwitcher({
       return { provider, model: registry.getDefaultModel() };
     },
     switchTo(provider, model) {
+      // 先在副本上校验并保存：写盘失败时原注册表与会话保持切换前状态
+      const candidate = new ProviderRegistry(registry.getConfig());
+      candidate.switchTo(provider, model);
+      const next = resolveLlmConfig(baseLlmConfig, candidate, provider, model);
+      saveProviderRegistry(candidate, channels);
       registry.switchTo(provider, model);
-      const next = resolveLlmConfig(baseLlmConfig, registry, provider, model);
       session.switchModel(next, provider);
-      saveProviderRegistry(registry, channels);
     },
   };
 }

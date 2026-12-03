@@ -1,11 +1,12 @@
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import { formatUsageSummary } from "../../llm";
+import { formatUsageSummary, formatUsageSummaryWithCost } from "../../llm";
 import type {
   LlmPricing,
   ResponseHistoryItem,
   ThinkingLevel,
   TokenUsage,
+  UsageCost,
 } from "../../llm/types";
 
 /** 单个工具输出在导出文件中的最大字符数：超出截断，避免超长输出淹没存档 */
@@ -21,6 +22,8 @@ export interface SessionExportMeta {
   thinkingLevel: ThinkingLevel;
   /** 会话累计用量 */
   usage: TokenUsage;
+  /** 会话累计费用（按发生时单价累计；提供时优先于 pricing 重算） */
+  cost?: UsageCost;
   /** 费用单价配置（未配置时头部不展示费用） */
   pricing?: LlmPricing;
   /** 导出时间，缺省当前时间 */
@@ -116,7 +119,11 @@ export function formatSessionMarkdown(
     `- 模型：${meta.model} · 思考 ${meta.thinkingLevel}`,
     `- 导出时间：${formatLocalTime(createdAt)}`,
     `- 历史消息：${history.length} 条`,
-    `- 累计用量：${formatUsageSummary(meta.usage, meta.pricing)}`,
+    `- 累计用量：${
+      meta.cost
+        ? formatUsageSummaryWithCost(meta.usage, meta.cost)
+        : formatUsageSummary(meta.usage, meta.pricing)
+    }`,
     "",
   ];
 

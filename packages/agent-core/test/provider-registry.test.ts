@@ -59,6 +59,29 @@ describe("ProviderRegistry", () => {
     expect(registry.getDefaultModel()).toBe("deepseek-reasoner");
   });
 
+  it("switchTo 允许自定义模型并补入列表，保存-重载后仍解析到该模型", () => {
+    const registry = new ProviderRegistry(makeConfig());
+
+    registry.switchTo("openai", "  gpt-4.1-custom  ");
+
+    expect(registry.getDefaultModel()).toBe("gpt-4.1-custom");
+    expect(registry.getModels("openai")).toEqual([
+      "gpt-4o",
+      "gpt-4o-mini",
+      "gpt-4.1-custom",
+    ]);
+    // 模拟保存后重新加载同一份配置：默认模型必须仍可解析，而不是回退 models[0]
+    const reloaded = new ProviderRegistry(registry.getConfig());
+    expect(reloaded.resolve().model).toBe("gpt-4.1-custom");
+    // 重复切换同一模型不产生重复项
+    reloaded.switchTo("openai", "gpt-4.1-custom");
+    expect(reloaded.getModels("openai")).toEqual([
+      "gpt-4o",
+      "gpt-4o-mini",
+      "gpt-4.1-custom",
+    ]);
+  });
+
   it("switchTo 拒绝不存在的 provider 与空模型", () => {
     const registry = new ProviderRegistry(makeConfig());
 

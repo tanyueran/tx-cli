@@ -64,10 +64,12 @@ async function runTurnCycle(
   if (result.status !== "completed") {
     return;
   }
-  // 本轮结束后展示「本轮 + 累计」用量（含配置单价时的费用估算）
+  // 本轮结束后展示「本轮 + 累计」用量（费用按发生时单价累计，跨 Provider 不重算）
   printTurnUsage(
     result.turnUsage,
+    result.turnCost,
     session.usage.current,
+    session.usage.cost,
     session.llmConfig.pricing,
     state.options.channels.output,
   );
@@ -97,6 +99,7 @@ export async function runConversationRepl(
     session.thinkingLevel,
     state.commands,
     session.usage.current,
+    session.usage.cost,
     output,
   );
   // 服务能力折算警告：off 档位本就对应关闭，此时不提示

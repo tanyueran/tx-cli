@@ -21,11 +21,11 @@ import {
   runInBackgroundScope,
   runDetachedFromTurnCancellation,
 } from "@tanyueran/agent-common";
-import type { TokenUsage } from "../../llm/types";
 import type {
   SubAgentControl,
   SubAgentRequest,
   SubAgentRunner,
+  SubAgentUsageCallback,
 } from "./types";
 import { buildTaskPreview } from "./utils";
 
@@ -116,12 +116,12 @@ export interface SubAgentDispatcher {
    * 唯一派生入口：模式合法性（并发上限、后台开关）在此校验，
    * 失败以 CliError 抛出，由工具壳转为失败输出回传模型自纠
    * @param {SubAgentDispatchRequest} request - 派生请求
-   * @param {(usage: TokenUsage) => void} [onUsage] - 用量回调（后台节点在派生时刻固定 sink）
+   * @param {SubAgentUsageCallback} [onUsage] - 用量回调（后台节点在派生时刻固定 sink）
    * @returns {Promise<SubAgentDispatchResult>} 同步结论或后台任务句柄
    */
   dispatch(
     request: SubAgentDispatchRequest,
-    onUsage?: (usage: TokenUsage) => void,
+    onUsage?: SubAgentUsageCallback,
   ): Promise<SubAgentDispatchResult>;
   /** 列出全部后台节点（按创建顺序） */
   list(): TaskNodeState[];
@@ -184,10 +184,7 @@ export function createSubAgentDispatcher(
   /** 节点超时定时器（到点 requestStop；unref 不阻塞自然退出） */
   const timers = new Map<string, NodeJS.Timeout>();
   /** 各节点派生时的用量回调（启动节点时取用） */
-  const usageByNode = new Map<
-    string,
-    ((usage: TokenUsage) => void) | undefined
-  >();
+  const usageByNode = new Map<string, SubAgentUsageCallback | undefined>();
   /** 终态事件队列（REPL 在回合边界 drain） */
   const pendingEvents: SubAgentNodeEvent[] = [];
   /** 在途节点 promise 集合（waitForAll 用） */
@@ -315,7 +312,7 @@ export function createSubAgentDispatcher(
 
   const dispatch = async (
     request: SubAgentDispatchRequest,
-    onUsage?: (usage: TokenUsage) => void,
+    onUsage?: SubAgentUsageCallback,
   ): Promise<SubAgentDispatchResult> => {
     if (request.plan.nodes.length !== 1) {
       throw new CliError(

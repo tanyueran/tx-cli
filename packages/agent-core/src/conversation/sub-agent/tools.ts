@@ -11,8 +11,8 @@ import {
   TASK_STATUS_TOOL_NAME,
   TASK_STOP_TOOL_NAME,
 } from "../../tools/registry";
-import type { TokenUsage } from "../../llm/types";
 import type { SubAgentDispatcher, SubAgentNodeStatus, TaskNodeState } from "./dispatcher";
+import type { SubAgentUsageCallback } from "./types";
 import { MAX_CONTEXT_CHARS, MAX_TASK_CHARS, SUB_AGENT_TIMEOUT_MS } from "./dispatcher";
 import { buildTaskPreview } from "./utils";
 
@@ -26,10 +26,10 @@ export interface SubAgentToolHandle {
   /**
    * 设置当前回合的用量上报回调（会话层每轮更新，传 undefined 清除）
    * 后台节点在派生时刻捕获该回调：始终计入会话累计；当轮累加器仍活跃时同时计入当轮
-   * @param {(usage: TokenUsage) => void} [reporter] - 用量回调
+   * @param {SubAgentUsageCallback} [reporter] - 用量与当时单价回调
    * @returns {void}
    */
-  setUsageReporter(reporter?: (usage: TokenUsage) => void): void;
+  setUsageReporter(reporter?: SubAgentUsageCallback): void;
 }
 
 /**
@@ -44,7 +44,7 @@ export function createDelegateTaskTool(
   dispatcher: SubAgentDispatcher,
   output?: OutputChannel,
 ): SubAgentToolHandle {
-  let usageReporter: ((usage: TokenUsage) => void) | undefined;
+  let usageReporter: SubAgentUsageCallback | undefined;
 
   const tool: Tool = {
     name: SUB_AGENT_TOOL_NAME,

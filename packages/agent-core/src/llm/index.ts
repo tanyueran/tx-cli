@@ -51,13 +51,17 @@ export type {
 } from "./context";
 export {
   createEmptyUsage,
+  createEmptyUsageCost,
   addUsage,
+  addUsageCost,
   createUsageAccumulator,
   isEmptyUsage,
   formatTokenCount,
   estimateCost,
   formatCost,
   formatUsageSummary,
+  formatUsageCost,
+  formatUsageSummaryWithCost,
   describePricing,
 } from "./usage";
 export type { UsageAccumulator } from "./usage";
@@ -71,6 +75,7 @@ export type {
   ThinkingLevel,
   ThinkingStyle,
   TokenUsage,
+  UsageCost,
 } from "./types";
 export {
   parseThinkingLevel,

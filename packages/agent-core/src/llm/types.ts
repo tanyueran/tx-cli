@@ -86,6 +86,17 @@ export interface LlmPricing {
 }
 
 /**
+ * 累计费用：按用量发生时的单价逐次累计
+ * 切换 Provider 后历史用量仍保留各自单价算出的金额，不会被新单价重算
+ */
+export interface UsageCost {
+  /** 各币种的累计费用：键为币种符号（未配置币种时记为 ¥） */
+  byCurrency: Record<string, number>;
+  /** 未计价 token 数：发生用量时没有可用单价的部分 */
+  unpricedTokens: number;
+}
+
+/**
  * token 用量：单次 LLM 调用或会话累计的统计口径
  * 无状态模式下 input 为整段历史的全量重传量，即真实计费口径
  */

@@ -3,7 +3,7 @@
  * core 包通过这组接口与外部交互，不直接依赖 readline / stdout / prompts；
  * CLI、桌面端、云端各自提供实现，core 的会话机制对具体终端无感知
  */
-import type { LlmPricing, TokenUsage } from "../llm/types";
+import type { LlmPricing, TokenUsage, UsageCost } from "../llm/types";
 
 /** 工具调用信息（用于 OutputChannel.toolCall） */
 export interface ToolCallInfo {
@@ -23,10 +23,12 @@ export interface UsageDisplayInfo {
     label: string;
     /** 该行用量 */
     usage: TokenUsage;
+    /** 该行按发生时单价累计的费用（优先于 pricing 重算） */
+    cost?: UsageCost;
     /** 是否高亮标签：本轮/本次高亮，累计弱化 */
     emphasis?: boolean;
   }>;
-  /** 费用单价配置，未配置时费用列显示 - */
+  /** 费用单价配置，未配置时费用列显示 -（行内 cost 存在时以 cost 为准） */
   pricing?: LlmPricing;
 }
 
