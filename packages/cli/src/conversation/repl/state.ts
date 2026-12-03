@@ -62,9 +62,10 @@ export function createReplState(options: ReplOptions): ReplState {
     bashEnabled: runtime.assembly.bashEnabled,
     catalog: runtime.assembly.catalog,
     todoHandle: runtime.assembly.todoHandle,
-    thinkingStyle: session.thinkingStyle,
     output: options.channels.output,
     modelSwitcher: options.modelSwitcher,
+    // 每次执行 /think 时读取：/model 切换 Provider 后协议风格随之变化
+    getThinkingStyle: () => session.thinkingStyle,
     getThinkingLevel: () => session.thinkingLevel,
     setThinkingLevel: (next) => {
       session.setThinkingLevel(next);

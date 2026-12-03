@@ -28,7 +28,7 @@ function makeDeps(
     bashEnabled: true,
     catalog,
     todoHandle: undefined,
-    thinkingStyle: "none",
+    getThinkingStyle: () => "none",
     output: new MockOutputChannel({ echo: true }),
     getThinkingLevel: () => "low",
     setThinkingLevel: (level) => {
@@ -302,6 +302,27 @@ describe("buildSlashCommands 执行体", () => {
       .execute("/think high");
     expect(result).toEqual({ kind: "handled" });
     expect(lastLevel).toBe("high");
+  });
+
+  it("/think 每次执行读取当前思考风格，/model 切换后不再用旧风格提示", async () => {
+    let style: "none" | "reasoning_effort" = "none";
+    const commands = buildSlashCommands(
+      makeDeps(new SkillCatalog([]), { getThinkingStyle: () => style }),
+    );
+    const thinkCommand = commands.find((command) => command.name === "/think")!;
+
+    await thinkCommand.execute("/think");
+    // none 风格：折算警告说明「不支持思考开关」
+    expect(warnSpy.mock.calls.join("\n")).toContain("不支持思考开关");
+
+    logSpy.mockClear();
+    warnSpy.mockClear();
+    // 模拟 /model 切到支持分档思考的 Provider
+    style = "reasoning_effort";
+    await thinkCommand.execute("/think");
+
+    expect(logSpy.mock.calls.join("\n")).toContain("思考档位：low");
+    expect(warnSpy.mock.calls.join("\n")).toBe("");
   });
 
   it("/think 非法值提示错误并保留原档位", async () => {
