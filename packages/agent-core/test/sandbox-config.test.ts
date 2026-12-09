@@ -31,6 +31,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+// 对应 sandbox-permission.feature → 场景:项目配置不能自行放宽全局安全边界
 describe("loadSandboxConfig", () => {
   it("无 sandbox 段时返回默认配置", () => {
     writeConfig({ llm: { model: "x" } });
@@ -271,6 +272,7 @@ describe("loadSandboxConfig", () => {
   });
 });
 
+// 对应 sandbox-permission.feature → 场景:项目配置不能自行放宽全局安全边界
 describe("mcp.rules 段", () => {
   it("mcp.rules 规则解析生效：短格式自动补 mcp__ 前缀，带前缀写法原样保留", () => {
     const path = writeConfig({
@@ -339,6 +341,7 @@ describe("mcp.rules 段", () => {
   });
 });
 
+// 对应 sandbox-permission.feature → 场景:本会话授权只复用于当前会话
 describe("appendProjectGrant", () => {
   it("mcp__ 前缀规则落盘 mcp.rules.allow，其余字段保留", () => {
     const path = join(dir, "config.json");

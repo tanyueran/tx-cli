@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { createProgram } from "@tanyueran/cli";
 
+// 对应 command-line.feature → 场景:总帮助列出全部已注册命令
 describe("createProgram", () => {
   it("注册了全部命令，且顺序与注册器列表一致", () => {
     const names = createProgram().commands.map((cmd) => cmd.name());

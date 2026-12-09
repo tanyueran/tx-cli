@@ -134,6 +134,8 @@ function makeState(options: {
   return { state, output };
 }
 
+// 对应 repl.feature → 场景:后台子任务完成时通知并保留用户草稿
+// 对应 repl.feature → 场景大纲:从输入提示符正常退出会话
 describe("waitForInputOrBackground", () => {
   it("自动继续上限为 3 轮", () => {
     expect(MAX_AUTO_CONTINUE_TURNS).toBe(3);

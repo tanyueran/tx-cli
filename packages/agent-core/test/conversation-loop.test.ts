@@ -34,6 +34,10 @@ function makeCall(name: string, args = "{}"): ToolCall {
   return { callId: `call_${name}`, name, arguments: args };
 }
 
+// 对应 conversation.feature → 场景:无需工具时直接回答
+// 对应 conversation.feature → 场景:工具结果回传后形成最终回答
+// 对应 conversation.feature → 场景大纲:工具失败转化为可纠正的调用结果
+// 对应 conversation.feature → 场景大纲:达到工具调用轮数上限后软收敛
 describe("runAgentLoop", () => {
   it("模型直接作答时返回回答文本", async () => {
     const runTurn = vi.fn(async (): Promise<TurnOutcome> => ({

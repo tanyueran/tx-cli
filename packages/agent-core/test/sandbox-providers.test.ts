@@ -100,6 +100,7 @@ beforeEach(() => {
   }
 });
 
+// 对应 sandbox-permission.feature → 场景大纲:沙箱 Provider 不可用时按显式缺失策略处置
 describe("srtProvider.isAvailable", () => {
   it("平台不受支持时返回 false 且不检查依赖", async () => {
     sandboxManager.isSupportedPlatform.mockReturnValue(false);
@@ -125,6 +126,7 @@ describe("srtProvider.isAvailable", () => {
   });
 });
 
+// 对应 sandbox-permission.feature → 场景大纲:沙箱 Provider 不可用时按显式缺失策略处置
 describe("srtProvider 生命周期", () => {
   it("initialize 把档位配置翻译为 runtime 配置", async () => {
     sandboxManager.initialize.mockResolvedValue(undefined);
@@ -214,6 +216,7 @@ describe("Provider 注册表", () => {
   });
 });
 
+// 对应 sandbox-permission.feature → 场景大纲:沙箱 Provider 不可用时按显式缺失策略处置
 describe("landlockProvider 可用性与生命周期", () => {
   let dir: string;
 

@@ -43,6 +43,8 @@ beforeEach(() => {
   streamResponseMock.mockReset();
 });
 
+// 对应 conversation.feature → 场景大纲:工具失败转化为可纠正的调用结果
+// 对应 conversation.feature → 场景大纲:达到工具调用轮数上限后软收敛
 describe("工具异常后的真实软收敛", () => {
   it("上限 1 时回传配对失败结果，第二轮不再下发工具并正常最终作答", async () => {
     const execute = vi.fn().mockRejectedValue(new Error("检索服务崩溃"));

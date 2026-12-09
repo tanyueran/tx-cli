@@ -23,6 +23,7 @@ function rules(override: Partial<SandboxRulesConfig> = {}): SandboxRulesConfig {
   return { ...noRules, ...override };
 }
 
+// 对应 sandbox-permission.feature → 场景大纲:allow、deny 与 ask 决定工具调用的处理方式
 describe("parseRule", () => {
   it("解析细粒度规则：Name(spec) 拆出小写名与模式", () => {
     expect(parseRule("Bash(git push:*)")).toEqual({
@@ -55,6 +56,7 @@ describe("parseRule", () => {
   });
 });
 
+// 对应 sandbox-permission.feature → 场景大纲:allow、deny 与 ask 决定工具调用的处理方式
 describe("matchSpec", () => {
   it(":* 结尾按前缀匹配（含参数）", () => {
     expect(matchSpec("git push:*", "git push origin main")).toBe(true);
@@ -109,6 +111,7 @@ describe("stripWrappers", () => {
   });
 });
 
+// 对应 sandbox-permission.feature → 场景:复合命令中的拒绝条件优先于局部允许
 describe("evaluateCommand", () => {
   it("危险类目命中直接拒绝（含包装穿透）", () => {
     const result = evaluateCommand(
@@ -351,6 +354,7 @@ describe("evaluateCommand", () => {
   });
 });
 
+// 对应 sandbox-permission.feature → 场景大纲:allow、deny 与 ask 决定工具调用的处理方式
 describe("evaluateRuleKey", () => {
   it("整工具规则匹配同工具键", () => {
     const result = evaluateRuleKey(
@@ -406,6 +410,7 @@ describe("evaluateRuleKey", () => {
   });
 });
 
+// 对应 sandbox-permission.feature → 场景大纲:allow、deny 与 ask 决定工具调用的处理方式
 describe("evaluateRuleKey: MCP 类目", () => {
   it("未命中规则时 mcp-tool 类目默认询问（on-failure）", () => {
     const result = evaluateRuleKey(
@@ -528,6 +533,7 @@ describe("evaluateRuleKey: MCP 类目", () => {
   });
 });
 
+// 对应 sandbox-permission.feature → 场景大纲:allow、deny 与 ask 决定工具调用的处理方式
 describe("evaluateRuleKey: MCP 只读类目", () => {
   it("未命中规则时 mcp-read 默认放行（on-failure）", () => {
     const result = evaluateRuleKey(
@@ -580,6 +586,7 @@ describe("evaluateRuleKey: MCP 只读类目", () => {
   });
 });
 
+// 对应 sandbox-permission.feature → 场景大纲:allow、deny 与 ask 决定工具调用的处理方式
 describe("evaluateRuleKey: capabilities（read-only 档禁网语义）", () => {
   it("read-only 档下声明 net 能力的工具未命中规则默认询问", () => {
     const result = evaluateRuleKey(

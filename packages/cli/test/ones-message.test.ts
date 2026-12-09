@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { disposeOnesInfo } from "../src/services/commit-fix";
 
+// 对应 file-and-server.feature → 场景:确认后按规范提交 ONES 修复信息
 describe("disposeOnesInfo", () => {
   it("标准ones信息：带#id、标题和url", () => {
     const result = disposeOnesInfo(

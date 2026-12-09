@@ -91,6 +91,7 @@ beforeEach(() => {
   vi.spyOn(console, "log").mockImplementation(() => {});
 });
 
+// 对应 session.feature → 场景大纲:上下文压缩保持历史完整性与会话连续性
 describe("压缩用量的口径隔离", () => {
   it("回合内压缩：摘要请求用量只流入 onCompactionUsage，不流入 onUsage", async () => {
     streamResponseMock
@@ -158,6 +159,7 @@ describe("压缩用量的口径隔离", () => {
   });
 });
 
+// 对应 session.feature → 场景大纲:上下文压缩保持历史完整性与会话连续性
 describe("压缩结果提示", () => {
   /**
    * 跑一个触发压缩安全点的回合（首轮工具调用，次轮直接作答）

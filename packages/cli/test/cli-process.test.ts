@@ -64,6 +64,15 @@ afterEach(() => {
   rmSync(tempRoot, { recursive: true, force: true });
 });
 
+// 对应 command-line.feature → 场景:总帮助列出全部已注册命令
+// 对应 command-line.feature → 场景大纲:查看当前版本
+// 对应 command-line.feature → 场景大纲:拒绝无法识别的命令或选项
+// 对应 command-line.feature → 场景大纲:缺少必填位置参数时停止执行
+// 对应 command-line.feature → 场景大纲:选项缺值或枚举值非法时提前失败
+// 对应 conversation-entry.feature → 场景大纲:非法思考档位在装载配置前失败
+// 对应 file-and-server.feature → 场景:覆盖确认后复制并排除匹配内容
+// 对应 command-line.feature → 场景:用户主动取消覆盖属于正常退出
+// 对应 file-and-server.feature → 场景大纲:拒绝无效的服务器端口或响应头
 describe("真实构建产物的 CLI 进程行为", () => {
   it("--help 正常退出并列出主要命令", () => {
     const result = runCli(["--help"]);
@@ -173,5 +182,56 @@ describe("真实构建产物的 CLI 进程行为", () => {
     );
     expect(existsSync(join(target, "drop.log"))).toBe(false);
     expect(existsSync(join(target, "nested/drop.tmp"))).toBe(false);
+  });
+
+  it("copy 目标已存在且无 --force 时：非交互环境下默认拒绝覆盖，以退出码 0 正常结束，文件保持不变", () => {
+    writeFixture("source.txt", "新内容");
+    writeFixture("target.txt", "旧内容");
+
+    // stdin 空字符串时 prompts 在 EOF 后触发 onCancel → CancelError → 正常退出
+    const result = runCli(["copy", "source.txt", "target.txt"]);
+    const output = `${result.stdout}${result.stderr}`;
+
+    // 取消流程最终退出码为 0（CancelError 被 index.ts 捕获后正常返回）
+    expect(result.status).toBe(0);
+    // 输出中应包含取消相关的提示文本
+    expect(output).toMatch(/取消|覆盖|未做|confirm|cancel/i);
+    expect(readFileSync(join(tempRoot, "target.txt"), "utf8")).toBe("旧内容");
+  });
+
+  it("server --port 0 退出 1，且不启动服务器", () => {
+    const result = runCli(["server", "--port", "0"]);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("端口号无效");
+    expect(result.stderr).toContain("0");
+  });
+
+  it("server --port 65536 退出 1，且不启动服务器", () => {
+    const result = runCli(["server", "--port", "65536"]);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("端口号无效");
+  });
+
+  it("server --port abc 退出 1，且不启动服务器", () => {
+    const result = runCli(["server", "--port", "abc"]);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("端口号无效");
+  });
+
+  it("server --header 非 JSON 退出 1，且不启动服务器", () => {
+    const result = runCli(["server", "--header", "not-json"]);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("不是合法的JSON");
+  });
+
+  it("server --header 数组退出 1，且不启动服务器", () => {
+    const result = runCli(["server", "--header", "[]"]);
+
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain("必须是一个JSON对象");
   });
 });

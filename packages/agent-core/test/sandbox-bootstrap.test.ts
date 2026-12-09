@@ -84,6 +84,7 @@ beforeEach(() => {
   });
 });
 
+// 对应 sandbox-permission.feature → 场景大纲:沙箱 Provider 不可用时按显式缺失策略处置
 describe("createSandboxContext 的 Provider 不可用策略", () => {
   it("默认 deny：探测抛错后失败关闭，bash 门控不启动任何进程", async () => {
     isAvailableMock.mockRejectedValue(new Error("探测依赖缺失"));

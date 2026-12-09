@@ -305,6 +305,7 @@ afterEach(async () => {
   }
 });
 
+// 对应 file-and-server.feature → 场景:静态服务器提供文件、自定义响应头和未找到响应
 describe("真实构建产物的 server 进程行为", () => {
   it("提供静态文件，并在 SIGINT 后正常退出且释放端口", async () => {
     const directory = join(tempRoot, "site");

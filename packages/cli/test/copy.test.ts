@@ -34,6 +34,7 @@ afterEach(() => {
   rmSync(root, { recursive: true, force: true });
 });
 
+// 对应 file-and-server.feature → 场景大纲:按源类型和目标状态确定复制位置
 describe("resolveCopyTarget", () => {
   it("目标不存在时，直接作为目标路径", async () => {
     const src = writeFile("a.txt", "a");
@@ -76,6 +77,7 @@ describe("resolveCopyTarget", () => {
   });
 });
 
+// 对应 file-and-server.feature → 场景:覆盖确认后复制并排除匹配内容
 describe("copyPath", () => {
   it("复制单个文件，内容保持一致", async () => {
     const src = writeFile("a.txt", "hello");

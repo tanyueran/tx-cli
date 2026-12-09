@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { mapFileName, renderTemplate } from "@tanyueran/agent-scaffold/scaffold/render";
 import { CliError } from "@tanyueran/agent-common/errors";
 
+// 对应 scaffold.feature → 场景:生成项目时渲染变量并还原特殊文件名
 describe("mapFileName", () => {
   it("_gitignore 还原为 .gitignore", () => {
     expect(mapFileName("_gitignore")).toBe(".gitignore");
@@ -27,6 +28,8 @@ describe("mapFileName", () => {
   });
 });
 
+// 对应 scaffold.feature → 场景:生成项目时渲染变量并还原特殊文件名
+// 对应 scaffold.feature → 场景:静态文件和嵌套目录按模板原样生成
 describe("renderTemplate", () => {
   let dir: string;
   let source: string;

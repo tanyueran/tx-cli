@@ -86,6 +86,7 @@ function makeUsage(inputTokens: number, outputTokens: number): TokenUsage {
   };
 }
 
+// 对应 session.feature → 场景大纲:上下文压缩保持历史完整性与会话连续性
 describe("resolveCompactionConfig", () => {
   it("未配置 maxContextTokens 时不启用压缩", () => {
     expect(resolveCompactionConfig(undefined)).toBeUndefined();
@@ -129,6 +130,7 @@ describe("resolveCompactionConfig", () => {
   });
 });
 
+// 对应 session.feature → 场景大纲:上下文压缩保持历史完整性与会话连续性
 describe("estimateHistoryTokens", () => {
   it("空历史估算为 0", () => {
     expect(estimateHistoryTokens([])).toBe(0);
@@ -146,6 +148,7 @@ describe("estimateHistoryTokens", () => {
   });
 });
 
+// 对应 session.feature → 场景大纲:上下文压缩保持历史完整性与会话连续性
 describe("shouldCompact", () => {
   const config = resolveCompactionConfig({ maxContextTokens: 10_000 })!;
 
@@ -164,6 +167,7 @@ describe("shouldCompact", () => {
   });
 });
 
+// 对应 session.feature → 场景大纲:上下文压缩保持历史完整性与会话连续性
 describe("findCompactionSplit", () => {
   it("切分点落在用户提问上，保留最近 N 轮", () => {
     const history = makeHistory(4);
@@ -202,6 +206,7 @@ describe("findCompactionSplit", () => {
   });
 });
 
+// 对应 session.feature → 场景大纲:上下文压缩保持历史完整性与会话连续性
 describe("buildSummaryTranscript", () => {
   it("按角色与工具调用展开历史", () => {
     const transcript = buildSummaryTranscript(makeRound(1));
@@ -223,6 +228,7 @@ describe("buildSummaryTranscript", () => {
   });
 });
 
+// 对应 session.feature → 场景大纲:上下文压缩保持历史完整性与会话连续性
 describe("createSummaryMessage", () => {
   it("以 user 角色放在历史首部并带标记", () => {
     const message = createSummaryMessage("用户想重构认证模块", 2_000);
@@ -245,6 +251,7 @@ describe("createSummaryMessage", () => {
   });
 });
 
+// 对应 session.feature → 场景大纲:上下文压缩保持历史完整性与会话连续性
 describe("generateSummary", () => {
   it("摘要为空视为失败", async () => {
     await expect(
@@ -265,6 +272,7 @@ describe("generateSummary", () => {
   });
 });
 
+// 对应 session.feature → 场景大纲:上下文压缩保持历史完整性与会话连续性
 describe("maybeCompactHistory", () => {
   it("未配置压缩时直接跳过", async () => {
     const outcome = await maybeCompactHistory({
@@ -347,6 +355,7 @@ describe("maybeCompactHistory", () => {
   });
 });
 
+// 对应 session.feature → 场景大纲:上下文压缩保持历史完整性与会话连续性
 describe("formatCompactionNotice", () => {
   it("已压缩时给出前后条数与摘要长度", () => {
     expect(
@@ -372,6 +381,7 @@ describe("formatCompactionNotice", () => {
   });
 });
 
+// 对应 session.feature → 场景大纲:上下文压缩保持历史完整性与会话连续性
 describe("llm.context 配置加载", () => {
   /** 配置临时目录 */
   let dir: string;

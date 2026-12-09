@@ -62,6 +62,9 @@ beforeEach(() => {
   });
 });
 
+// 对应 conversation-entry.feature → 场景大纲:非空文本触发单次处理
+// 对应 conversation-entry.feature → 场景大纲:未传文本或纯空白文本进入多轮模式
+// 对应 conversation-entry.feature → 场景大纲:未配置思考档位时使用命令默认档位
 describe("runChatAction", () => {
   it("传入问题走单次问答：多个词以空格合并，思考档位透传", async () => {
     const llmConfig = makeLlmConfig();
@@ -116,6 +119,8 @@ describe("runChatAction", () => {
   });
 });
 
+// 对应 conversation-entry.feature → 场景大纲:非空文本触发单次处理
+// 对应 conversation-entry.feature → 场景大纲:未传文本或纯空白文本进入多轮模式
 describe("runAgentAction", () => {
   it("传入任务走单次执行：MCP 缺省开启，沙箱选项为空对象走配置默认", async () => {
     const llmConfig = makeLlmConfig();

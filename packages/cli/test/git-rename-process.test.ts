@@ -119,6 +119,7 @@ afterEach(() => {
   rmSync(tempRoot, { recursive: true, force: true });
 });
 
+// 对应 file-and-server.feature → 场景大纲:Git 重命名成功或在前置检查中失败
 describe("真实构建产物的 git-rename 进程行为", () => {
   it("重命名已跟踪文件后正常退出，新文件被跟踪且旧文件不存在", () => {
     commitFixture("old.ts", "export const value = 1;\n", "提交旧文件");
