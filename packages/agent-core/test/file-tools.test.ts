@@ -1,7 +1,14 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { resolveFromCwd } from "@tanyueran/agent-common";
 import { globTool } from "@tanyueran/agent-core/tools/builtin/glob";
 import { grepTool } from "@tanyueran/agent-core/tools/builtin/grep";
 import { listDirTool } from "@tanyueran/agent-core/tools/builtin/list-dir";
@@ -222,5 +229,68 @@ describe("文件工具异常与空结果边界", () => {
     expect(result.ok).toBe(false);
     expect(result.output).toContain("列出目录失败:");
     expect(result.output).toContain(`（路径：${target}）`);
+  });
+});
+
+describe("文件工具路径归一与权限声明", () => {
+  it("glob 把反斜杠归一为正斜杠并去掉前导 ./", async () => {
+    mkdirSync(join(dir, "src"));
+    writeFileSync(join(dir, "src", "a.ts"), "");
+
+    const backslash = await globTool.execute({
+      pattern: "src\\*.ts",
+      path: dir,
+    });
+    const dotted = await globTool.execute({
+      pattern: "./src/*.ts",
+      path: dir,
+    });
+
+    expect(backslash).toEqual({ ok: true, output: "src/a.ts" });
+    expect(dotted).toEqual({ ok: true, output: "src/a.ts" });
+  });
+
+  it("list_dir 忽略既非目录也非普通文件的条目（如符号链接）", async () => {
+    writeFileSync(join(dir, "real.txt"), "");
+    symlinkSync(join(dir, "real.txt"), join(dir, "link.txt"));
+
+    const result = await listDirTool.execute({ path: dir });
+
+    expect(result).toEqual({ ok: true, output: "real.txt" });
+  });
+
+  it("glob 权限规则键与路径按根目录解析，缺省回退当前目录", () => {
+    expect(globTool.permission!.ruleKey({ path: "src" })).toBe(
+      `glob(${resolveFromCwd("src")})`,
+    );
+    expect(globTool.permission!.paths!({ path: "src" })).toEqual([
+      resolveFromCwd("src"),
+    ]);
+    expect(globTool.permission!.ruleKey({})).toBe(`glob(${resolveFromCwd("")})`);
+    expect(globTool.permission!.paths!({ path: 123 })).toEqual([
+      resolveFromCwd(""),
+    ]);
+  });
+
+  it("grep 权限规则键与路径按搜索根解析，缺省回退当前目录", () => {
+    expect(grepTool.permission!.ruleKey({ path: "src" })).toBe(
+      `grep(${resolveFromCwd("src")})`,
+    );
+    expect(grepTool.permission!.paths!({ path: "src" })).toEqual([
+      resolveFromCwd("src"),
+    ]);
+    expect(grepTool.permission!.ruleKey({})).toBe(`grep(${resolveFromCwd("")})`);
+  });
+
+  it("list_dir 权限规则键与路径按目录解析，缺省回退当前目录", () => {
+    expect(listDirTool.permission!.ruleKey({ path: "src" })).toBe(
+      `list_dir(${resolveFromCwd("src")})`,
+    );
+    expect(listDirTool.permission!.paths!({ path: "src" })).toEqual([
+      resolveFromCwd("src"),
+    ]);
+    expect(listDirTool.permission!.ruleKey({})).toBe(
+      `list_dir(${resolveFromCwd("")})`,
+    );
   });
 });
