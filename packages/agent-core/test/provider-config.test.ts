@@ -9,9 +9,13 @@ import {
   saveProviderRegistry,
 } from "@tanyueran/agent-core/llm/config";
 import {
+  hasUsableProviderRecords,
   inferProviderName,
+  mergeProviderRecords,
+  migrateLegacyProviderConfig,
   migrateLlmConfig,
   normalizeMultiProviderConfig,
+  normalizeProviderConfig,
 } from "@tanyueran/agent-core/llm/provider-config";
 import {
   ProviderRegistry,
@@ -772,5 +776,329 @@ describe("配置保存的分层处理", () => {
       projectPath,
     );
     expect(reloadedRegistry?.getProviderNames()).toEqual(["openai"]);
+  });
+});
+
+describe("inferProviderName 更多服务地址", () => {
+  it("识别 anthropic / 火山方舟 / 智谱 / 通义地址", () => {
+    expect(inferProviderName("https://api.anthropic.com/v1")).toBe(
+      "anthropic",
+    );
+    expect(inferProviderName("https://ark.cn-beijing.volces.com/api/v3")).toBe(
+      "doubao",
+    );
+    expect(inferProviderName("https://open.bigmodel.cn/api/paas/v4")).toBe(
+      "zhipu",
+    );
+    expect(inferProviderName("https://dashscope.aliyuncs.com/compatible-mode")).toBe(
+      "qwen",
+    );
+  });
+
+  it("无法识别的地址回退为 custom", () => {
+    expect(inferProviderName("https://llm.internal.example/v1")).toBe("custom");
+  });
+});
+
+describe("normalizeProviderConfig 字段归一化", () => {
+  it("非对象配置被忽略并告警", () => {
+    const channels = createMockChannels();
+
+    expect(normalizeProviderConfig("broken", null, channels)).toBeUndefined();
+    expect(normalizeProviderConfig("broken", "text", channels)).toBeUndefined();
+
+    expect(channels.output.texts.join("\n")).toContain("需为对象");
+  });
+
+  it("baseUrl 或 apiKey 缺失时忽略该 provider", () => {
+    const channels = createMockChannels();
+
+    const badBaseUrl = normalizeProviderConfig(
+      "bad",
+      { baseUrl: 123, apiKey: "sk" },
+      channels,
+    );
+    const blankApiKey = normalizeProviderConfig(
+      "bad",
+      { baseUrl: "https://x.example.com", apiKey: "   " },
+      channels,
+    );
+
+    expect(badBaseUrl).toBeUndefined();
+    expect(blankApiKey).toBeUndefined();
+    expect(channels.output.texts.join("\n")).toContain(
+      "缺少 baseUrl 或 apiKey",
+    );
+  });
+
+  it("非法 thinkingStyle 被忽略且不影响其余字段", () => {
+    const channels = createMockChannels();
+
+    const provider = normalizeProviderConfig(
+      "openai",
+      {
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk",
+        models: ["gpt-4o"],
+        thinkingStyle: "not-a-style",
+      },
+      channels,
+    );
+
+    expect(provider?.baseUrl).toBe("https://api.openai.com/v1");
+    expect(provider?.thinkingStyle).toBeUndefined();
+    expect(channels.output.texts.join("\n")).toContain("thinkingStyle 配置非法");
+  });
+
+  it("非字符串 thinkingStyle 视为未指定而不报错", () => {
+    const channels = createMockChannels();
+
+    const provider = normalizeProviderConfig(
+      "openai",
+      {
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk",
+        thinkingStyle: 42,
+      },
+      channels,
+    );
+
+    expect(provider?.thinkingStyle).toBeUndefined();
+    expect(channels.output.texts.join("\n")).not.toContain(
+      "thinkingStyle 配置非法",
+    );
+  });
+
+  it("thinkingEffortMap 只保留合法且非空的档位", () => {
+    const channels = createMockChannels();
+
+    const provider = normalizeProviderConfig(
+      "deepseek",
+      {
+        baseUrl: "https://api.deepseek.com/v1",
+        apiKey: "sk",
+        thinkingEffortMap: {
+          off: "none",
+          low: "minimal",
+          medium: "   ",
+          high: 5,
+          unknown: "ignored",
+        },
+      },
+      channels,
+    );
+
+    expect(provider?.thinkingEffortMap).toEqual({ off: "none", low: "minimal" });
+  });
+
+  it("thinkingEffortMap 全部非法时不写入字段", () => {
+    const channels = createMockChannels();
+
+    const provider = normalizeProviderConfig(
+      "deepseek",
+      {
+        baseUrl: "https://api.deepseek.com/v1",
+        apiKey: "sk",
+        thinkingEffortMap: { high: "  " },
+      },
+      channels,
+    );
+
+    expect(provider?.thinkingEffortMap).toBeUndefined();
+  });
+
+  it("pricing 的输入与输出单价需同时为有限非负数", () => {
+    const channels = createMockChannels();
+
+    const valid = normalizeProviderConfig(
+      "openai",
+      {
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk",
+        pricing: {
+          inputPerMillion: 1,
+          outputPerMillion: 2,
+          currency: "  usd  ",
+        },
+      },
+      channels,
+    );
+    expect(valid?.pricing).toEqual({
+      inputPerMillion: 1,
+      outputPerMillion: 2,
+      currency: "usd",
+    });
+
+    const blankCurrency = normalizeProviderConfig(
+      "openai",
+      {
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk",
+        pricing: { inputPerMillion: 1, outputPerMillion: 2, currency: "   " },
+      },
+      channels,
+    );
+    expect(blankCurrency?.pricing).toEqual({
+      inputPerMillion: 1,
+      outputPerMillion: 2,
+    });
+  });
+
+  it("pricing 非法时告警并忽略", () => {
+    const channels = createMockChannels();
+
+    const outputOnly = normalizeProviderConfig(
+      "openai",
+      {
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk",
+        pricing: { outputPerMillion: 2 },
+      },
+      channels,
+    );
+    expect(outputOnly?.pricing).toBeUndefined();
+    expect(channels.output.texts.join("\n")).toContain("pricing 配置非法");
+
+    const bothInvalid = normalizeProviderConfig(
+      "openai",
+      {
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk",
+        pricing: { inputPerMillion: -1, outputPerMillion: Infinity },
+      },
+      channels,
+    );
+    expect(bothInvalid?.pricing).toBeUndefined();
+  });
+
+  it("pricing 未提供单价时不额外告警", () => {
+    const channels = createMockChannels();
+
+    const provider = normalizeProviderConfig(
+      "openai",
+      {
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk",
+        pricing: {},
+      },
+      channels,
+    );
+
+    expect(provider?.pricing).toBeUndefined();
+    expect(channels.output.texts.join("\n")).not.toContain("pricing 配置非法");
+  });
+
+  it("models 非数组时视为空列表", () => {
+    const channels = createMockChannels();
+
+    const provider = normalizeProviderConfig(
+      "openai",
+      {
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk",
+        models: "gpt-4o",
+      },
+      channels,
+    );
+
+    expect(provider?.models).toEqual([]);
+  });
+
+  it("models 忽略非字符串、空白与重复项", () => {
+    const channels = createMockChannels();
+
+    const provider = normalizeProviderConfig(
+      "openai",
+      {
+        baseUrl: "https://api.openai.com/v1",
+        apiKey: "sk",
+        models: ["gpt-4o", 5, "   ", "gpt-4o", "gpt-4o-mini"],
+      },
+      channels,
+    );
+
+    expect(provider?.models).toEqual(["gpt-4o", "gpt-4o-mini"]);
+  });
+});
+
+describe("默认 Provider 不存在时的回退", () => {
+  it("回退到第一个 Provider 并告警", () => {
+    const channels = createMockChannels();
+
+    const config = normalizeMultiProviderConfig(
+      {
+        providers: {
+          openai: {
+            baseUrl: "https://api.openai.com/v1",
+            apiKey: "sk",
+            models: ["gpt-4o"],
+          },
+        },
+        defaultProvider: "missing",
+        defaultModel: "gpt-4o",
+      },
+      channels,
+    );
+
+    expect(config?.defaultProvider).toBe("openai");
+    expect(channels.output.texts.join("\n")).toContain("不存在，已回退");
+  });
+});
+
+describe("hasUsableProviderRecords", () => {
+  it("仅在存在具备 baseUrl 与 apiKey 的记录时为 true", () => {
+    expect(hasUsableProviderRecords({})).toBe(false);
+    expect(hasUsableProviderRecords({ providers: [] })).toBe(false);
+    expect(
+      hasUsableProviderRecords({
+        providers: {
+          broken: null,
+          noBaseUrl: { baseUrl: 1, apiKey: "sk" },
+          noApiKey: { baseUrl: "https://api.openai.com/v1" },
+        },
+      }),
+    ).toBe(false);
+    expect(
+      hasUsableProviderRecords({
+        providers: {
+          openai: { baseUrl: "https://api.openai.com/v1", apiKey: "sk" },
+        },
+      }),
+    ).toBe(true);
+  });
+});
+
+describe("migrateLegacyProviderConfig 缺省模型", () => {
+  it("未提供模型时生成空模型列表", () => {
+    const config = migrateLegacyProviderConfig({
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: "sk",
+    });
+
+    expect(config?.providers.openai.models).toEqual([]);
+    expect(config?.defaultModel).toBe("");
+  });
+
+  it("模型非字符串时按未提供处理", () => {
+    const config = migrateLegacyProviderConfig({
+      baseUrl: "https://api.openai.com/v1",
+      apiKey: "sk",
+      model: 123 as unknown as string,
+    });
+
+    expect(config?.providers.openai.models).toEqual([]);
+    expect(config?.defaultModel).toBe("");
+  });
+});
+
+describe("mergeProviderRecords", () => {
+  it("按层合并或选择 providers 段", () => {
+    expect(mergeProviderRecords({ a: {} }, { b: {} })).toEqual({
+      a: {},
+      b: {},
+    });
+    expect(mergeProviderRecords(null, { b: {} })).toEqual({ b: {} });
+    expect(mergeProviderRecords({ a: {} }, null)).toEqual({ a: {} });
+    expect(mergeProviderRecords(null, null)).toBeUndefined();
   });
 });

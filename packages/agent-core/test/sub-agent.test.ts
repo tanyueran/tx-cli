@@ -141,6 +141,25 @@ describe("createDelegateTaskTool", () => {
     expect(result.output).toContain("context 参数必须为字符串");
   });
 
+  it("context 超过字符上限时拒绝执行", async () => {
+    const handle = makeHandle(vi.fn()).handle;
+    const result = await handle.tool.execute({
+      task: "分析项目",
+      context: "x".repeat(8001),
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain("context 过长");
+  });
+
+  it("background 非布尔值时返回失败说明", async () => {
+    const handle = makeHandle(vi.fn()).handle;
+    const result = await handle.tool.execute({ task: "分析项目", background: 1 });
+
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain("background 参数必须为布尔值");
+  });
+
   it("成功时回传子 Agent 结论，并经上报器转交用量", async () => {
     const onUsage = vi.fn();
     const runner: SubAgentRunner = vi.fn(async (_request, report) => {
@@ -176,6 +195,54 @@ describe("createDelegateTaskTool", () => {
     await handle.tool.execute({ task: "子任务" });
 
     expect(receivedReporter).toBeUndefined();
+  });
+
+  it("background=true 时转后台并立即回传任务句柄", async () => {
+    let release!: (result: { output: string }) => void;
+    const dispatcher = createSubAgentDispatcher({
+      runner: () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    });
+    const output = new MockOutputChannel();
+    const handle = createDelegateTaskTool(dispatcher, output);
+
+    const result = await handle.tool.execute({
+      task: "后台检索依赖",
+      background: true,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain("已转后台任务 n1（run r1）");
+    expect(result.output).toContain("task_status");
+    expect(output.texts.some((line) => line.includes("子任务转后台"))).toBe(true);
+    expect(dispatcher.get("n1")?.status).toBe("running");
+
+    release({ output: "后台结论" });
+    await dispatcher.waitForAll();
+    expect(dispatcher.get("n1")?.status).toBe("completed");
+  });
+
+  it("调度器抛出非 Error 异常时按字符串展示失败说明", async () => {
+    const dispatcher = {
+      dispatch: async () => {
+        throw "boom";
+      },
+      list: () => [],
+      get: () => undefined,
+      requestStop: () => false,
+      drainEvents: () => [],
+      hasPendingEvents: () => false,
+      hasRunning: () => false,
+      waitForAll: async () => {},
+    } as unknown as SubAgentDispatcher;
+    const handle = createDelegateTaskTool(dispatcher);
+
+    const result = await handle.tool.execute({ task: "子任务" });
+
+    expect(result.ok).toBe(false);
+    expect(result.output).toContain("子 Agent 执行失败：boom");
   });
 
   it("清除上报器后不再上报用量", async () => {
@@ -227,6 +294,9 @@ describe("createDelegateTaskTool", () => {
     expect(renderCall({})).toContain("缺少 task 参数");
     expect(renderCall({ task: "分析 package.json" })).toBe(
       "子任务：分析 package.json",
+    );
+    expect(renderCall({ task: "分析 package.json", background: true })).toBe(
+      "子任务：分析 package.json（后台）",
     );
     expect(renderCall({ task: "x".repeat(200) })).toContain("…");
   });
@@ -980,6 +1050,153 @@ describe("task_status / task_stop 工具", () => {
     const finished = await tool.execute({ id: "n1" });
     expect(finished.ok).toBe(false);
     expect(finished.output).toContain("已结束");
+  });
+
+  it("task_status 无后台任务时提示空记录", async () => {
+    const dispatcher = createSubAgentDispatcher({
+      runner: async () => ({ output: "结论" }),
+    });
+
+    const result = await createTaskStatusTool(dispatcher).execute({});
+
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain("当前会话没有后台任务记录");
+  });
+
+  it("task_status 查询失败任务展示失败原因，原因缺失时显示未知", async () => {
+    const dispatcher = createSubAgentDispatcher({
+      runner: async () => {
+        throw new Error("工具崩了");
+      },
+    });
+    await dispatcher.dispatch({
+      mode: "background",
+      plan: { nodes: [{ task: "失败任务", dependsOn: [] }] },
+    });
+    await dispatcher.waitForAll();
+
+    const tool = createTaskStatusTool(dispatcher);
+    const detail = await tool.execute({ id: "n1" });
+    expect(detail.ok).toBe(true);
+    expect(detail.output).toContain("失败原因：工具崩了");
+
+    const node = dispatcher.get("n1");
+    if (node) {
+      node.error = undefined;
+    }
+    const unknown = await tool.execute({ id: "n1" });
+    expect(unknown.output).toContain("失败原因：未知");
+  });
+
+  it("task_status 查询已停止任务展示停止说明", async () => {
+    const dispatcher = createSubAgentDispatcher({
+      runner: async () => {
+        throw new CancelError();
+      },
+    });
+    await dispatcher.dispatch({
+      mode: "background",
+      plan: { nodes: [{ task: "被停止任务", dependsOn: [] }] },
+    });
+    await dispatcher.waitForAll();
+
+    const result = await createTaskStatusTool(dispatcher).execute({ id: "n1" });
+
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain("任务已停止，没有产出");
+  });
+
+  it("task_status 查询运行中任务提示尚未完成", async () => {
+    let release!: (result: { output: string }) => void;
+    const dispatcher = createSubAgentDispatcher({
+      runner: () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    });
+    await dispatcher.dispatch({
+      mode: "background",
+      plan: { nodes: [{ task: "运行中任务", dependsOn: [] }] },
+    });
+
+    const result = await createTaskStatusTool(dispatcher).execute({ id: "n1" });
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain("任务尚未完成，稍后可再次查询");
+
+    release({ output: "完成" });
+    await dispatcher.waitForAll();
+  });
+
+  it("task_status 结论超长时截断并标注全文长度", async () => {
+    const dispatcher = createSubAgentDispatcher({
+      runner: async () => ({ output: "x".repeat(9000) }),
+    });
+    await dispatcher.dispatch({
+      mode: "background",
+      plan: { nodes: [{ task: "长结论任务", dependsOn: [] }] },
+    });
+    await dispatcher.waitForAll();
+
+    const result = await createTaskStatusTool(dispatcher).execute({ id: "n1" });
+
+    expect(result.output).toContain("结论已截断，全文 9000 字");
+  });
+
+  it("task_status 耗时达到 1 秒时以秒展示", async () => {
+    const dispatcher = createSubAgentDispatcher({
+      runner: async () => ({ output: "结论" }),
+    });
+    await dispatcher.dispatch({
+      mode: "background",
+      plan: { nodes: [{ task: "计时任务", dependsOn: [] }] },
+    });
+    await dispatcher.waitForAll();
+
+    const node = dispatcher.get("n1");
+    expect(node).toBeDefined();
+    if (!node) {
+      return;
+    }
+    node.startedAt = Date.now() - 1500;
+
+    const result = await createTaskStatusTool(dispatcher).execute({});
+
+    expect(result.output).toContain("1.5s");
+  });
+
+  it("task_status 与 task_stop 的调用提示按 id 区分", () => {
+    const dispatcher = createSubAgentDispatcher({
+      runner: async () => ({ output: "结论" }),
+    });
+    const statusTool = createTaskStatusTool(dispatcher);
+    const stopTool = createTaskStopTool(dispatcher);
+
+    expect(statusTool.renderCall?.({ id: " n1 " })).toBe("查询后台任务 n1");
+    expect(statusTool.renderCall?.({})).toBe("查询后台任务列表");
+    expect(stopTool.renderCall?.({ id: "n2" })).toBe("停止后台任务 n2");
+    expect(stopTool.renderCall?.({})).toBe("停止后台任务");
+  });
+
+  it("task_stop 对运行中任务返回已受理", async () => {
+    let release!: (result: { output: string }) => void;
+    const dispatcher = createSubAgentDispatcher({
+      runner: () =>
+        new Promise((resolve) => {
+          release = resolve;
+        }),
+    });
+    await dispatcher.dispatch({
+      mode: "background",
+      plan: { nodes: [{ task: "待停止任务", dependsOn: [] }] },
+    });
+
+    const result = await createTaskStopTool(dispatcher).execute({ id: "n1" });
+
+    expect(result.ok).toBe(true);
+    expect(result.output).toContain("已请求停止 n1");
+
+    release({ output: "完成" });
+    await dispatcher.waitForAll();
   });
 });
 
