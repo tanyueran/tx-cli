@@ -1,6 +1,6 @@
 # tx-cli
 
-基于 pnpm workspace 的 TypeScript monorepo，对外提供 `@tanyueran/cli` 命令行工具：创建项目、添加模块、与大模型对话（只读 `chat` / 可执行 `agent`），以及 `copy` / `server` / `git-rename` / `commit-fix` 等实用命令。
+基于 pnpm workspace 的 TypeScript monorepo，对外提供 `@tanyueran/cli` 命令行工具：创建项目、添加模块、与大模型对话（只读 `chat` / 可执行 `agent`），以及 `config` / `copy` / `server` / `git-rename` / `commit-fix` 等实用命令。
 
 能力按「无头核心引擎 + 多端适配」组织：核心引擎不依赖终端与前端，CLI 层只负责命令注册、终端 REPL 与颜色渲染；同一套会话、工具与沙箱机制可复用于后续桌面端与云端服务。运行时要求 Node.js ≥ 22.12。
 
@@ -41,15 +41,30 @@ pnpm dev --help
 |---|---|
 | `pnpm dev` | 以 tsx 直接运行 CLI |
 | `pnpm build` | 构建 CLI 产物（rollup） |
-| `pnpm test` / `pnpm test:coverage` | 全量单元测试 / 覆盖率（vitest） |
+| `pnpm test` | 全量单元测试（vitest） |
+| `pnpm test:watch` | 监听模式运行单元测试 |
+| `pnpm test:coverage` | 生成覆盖率报告，并按包校验最低门槛 |
 | `pnpm type-check` | 根工程 + 各子包类型检查 |
-| `pnpm lint` | ESLint |
+| `pnpm lint` / `pnpm lint:fix` | ESLint 检查 / 自动修复 |
 | `pnpm deps:check` | 包边界与循环依赖检查（dependency-cruiser） |
+| `pnpm verify` | 一键执行全部门禁：`lint` → `type-check` → `deps:check` → `test:coverage` → `build` |
 | `pnpm clean` | 清理各包构建产物 |
 | `pnpm changelog` | 基于 conventional commits 生成 `CHANGELOG.md` |
 | `pnpm publish:cli` | 交互式发布 `@tanyueran/cli`，并同步根包与各 workspace 包版本号 |
 
-测试按包归位在 `packages/*/test/`；提交由 husky + commitlint 约束，lint-staged 自动修复暂存区 TS 文件。
+### 测试与质量门禁
+
+- 测试按包归位在 `packages/*/test/`，用例名使用中文；`packages/*/features/*.feature` 是功能行为的唯一事实源，新增或调整行为时先改 feature，再改实现与用例。
+- 覆盖率按包而非全局校验（防止某个包过低被全局均值掩盖），门槛以 [script/check-coverage.mjs](script/check-coverage.mjs) 的 `THRESHOLDS` 为准：
+
+| 包 | lines | branches | functions |
+|---|---|---|---|
+| `agent-common` | 90% | 80% | 95% |
+| `agent-core` | 85% | 80% | 85% |
+| `agent-scaffold` | 85% | 78% | 85% |
+| `cli` | 60% | 55% | 58% |
+
+- 提交前建议执行 `pnpm verify`（与 CI 顺序一致）；提交由 husky + commitlint 约束，lint-staged 自动修复暂存区 TS 文件。
 
 ## 文档
 
@@ -68,6 +83,7 @@ pnpm dev --help
 - [x] `chat` / `agent` 双模式（工具调用、思考档位、子 Agent、上下文压缩、用量统计）
 - [x] 三档沙箱与审批策略、MCP 接入、技能系统
 - [x] 多模型 / 多 Provider 配置（Phase 4：`tx-cli config` 管理 Provider，多轮对话 `/model` 切换）
+- [x] 分包含量门禁与 `pnpm verify` 一键质量校验
 - [ ] Electron 桌面端（Phase 5）
 - [ ] 云端 Agent 服务（Phase 6）
 - [ ] REPL 正文 Markdown 渲染
