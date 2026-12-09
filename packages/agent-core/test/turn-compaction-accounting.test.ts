@@ -157,3 +157,65 @@ describe("压缩用量的口径隔离", () => {
     expect(reporter).toHaveBeenLastCalledWith(usage, undefined);
   });
 });
+
+describe("压缩结果提示", () => {
+  /**
+   * 跑一个触发压缩安全点的回合（首轮工具调用，次轮直接作答）
+   * @param {MockOutputChannel} output - 输出通道
+   * @returns {Promise<void>}
+   */
+  async function runTurnWithCompaction(
+    output: MockOutputChannel,
+  ): Promise<void> {
+    streamResponseMock
+      .mockResolvedValueOnce({
+        reply: "",
+        toolCalls: [{ callId: "call_1", name: "noop", arguments: "{}" }],
+        usage,
+      })
+      .mockResolvedValueOnce({ reply: "完成", toolCalls: [], usage });
+    await executeConversationTurn({
+      llmConfig: compactLlm,
+      thinkingLevel: "off",
+      thinkingStyle: "none",
+      history: [],
+      userInput: "做点事",
+      instructions: "sys",
+      tools: [makeTool("noop")],
+      advertisedTools: [makeTool("noop")],
+      output,
+    });
+  }
+
+  it("压缩成功走 system 提示", async () => {
+    maybeCompactHistoryMock.mockResolvedValue({
+      status: "compacted",
+      compactedMessages: 6,
+      summaryChars: 120,
+      afterMessages: 3,
+    });
+    const output = new MockOutputChannel();
+    const systemSpy = vi.spyOn(output, "system");
+
+    await runTurnWithCompaction(output);
+
+    expect(systemSpy).toHaveBeenCalledWith(
+      expect.stringContaining("已压缩上下文"),
+    );
+  });
+
+  it("压缩失败走 warn 提示", async () => {
+    maybeCompactHistoryMock.mockResolvedValue({
+      status: "failed",
+      message: "摘要请求超时",
+    });
+    const output = new MockOutputChannel();
+    const warnSpy = vi.spyOn(output, "warn");
+
+    await runTurnWithCompaction(output);
+
+    expect(warnSpy).toHaveBeenCalledWith(
+      expect.stringContaining("上下文压缩失败：摘要请求超时"),
+    );
+  });
+});

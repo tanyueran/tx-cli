@@ -195,3 +195,180 @@ describe("CliInputChannel.isInteractive", () => {
     }
   });
 });
+
+/** 假 TTY 输入流：记录 raw mode 与暂停/恢复调用 */
+class FakeStdin extends EventEmitter {
+  /** 是否 TTY */
+  readonly isTTY = true;
+  /** raw mode 调用序列 */
+  readonly rawModeCalls: boolean[] = [];
+  /** resume 调用次数 */
+  resumeCount = 0;
+  /** pause 调用次数 */
+  pauseCount = 0;
+
+  /**
+   * 记录 raw mode 开关
+   * @param {boolean} value - 目标状态
+   * @returns {void}
+   */
+  setRawMode(value: boolean): void {
+    this.rawModeCalls.push(value);
+  }
+
+  /** 记录恢复输入流 */
+  resume(): void {
+    this.resumeCount++;
+  }
+
+  /** 记录暂停输入流 */
+  pause(): void {
+    this.pauseCount++;
+  }
+}
+
+/** 假 TTY 输出流：记录写入内容并支持 resize 事件 */
+class FakeStdout extends EventEmitter {
+  /** 是否 TTY */
+  readonly isTTY = true;
+  /** 终端列数 */
+  columns = 80;
+  /** 写入的内容片段 */
+  readonly chunks: string[] = [];
+
+  /**
+   * 记录写入内容
+   * @param {string} chunk - 写入片段
+   * @returns {boolean} 恒为 true
+   */
+  write(chunk: string): boolean {
+    this.chunks.push(chunk);
+    return true;
+  }
+}
+
+/**
+ * 用假 TTY 流替换 process.stdin / process.stdout
+ * @param {FakeStdin} stdin - 假输入流
+ * @param {FakeStdout} stdout - 假输出流
+ * @returns {() => void} 恢复函数
+ */
+function withFakeStreams(stdin: FakeStdin, stdout: FakeStdout): () => void {
+  const stdinDescriptor = Object.getOwnPropertyDescriptor(process, "stdin");
+  const stdoutDescriptor = Object.getOwnPropertyDescriptor(process, "stdout");
+  Object.defineProperty(process, "stdin", {
+    value: stdin,
+    configurable: true,
+  });
+  Object.defineProperty(process, "stdout", {
+    value: stdout,
+    configurable: true,
+  });
+  return () => {
+    if (stdinDescriptor) {
+      Object.defineProperty(process, "stdin", stdinDescriptor);
+    }
+    if (stdoutDescriptor) {
+      Object.defineProperty(process, "stdout", stdoutDescriptor);
+    }
+  };
+}
+
+/**
+ * 在假 TTY 环境下启动一次输入等待
+ * @param {{ signal?: AbortSignal; initialInput?: string }} [overrides] - 覆盖的请求参数
+ * @returns {{ stdin: FakeStdin; stdout: FakeStdout; restore: () => void; promise: Promise<string> }} 假流与输入结果
+ */
+function startTtyRead(
+  overrides: { signal?: AbortSignal; initialInput?: string } = {},
+): {
+  stdin: FakeStdin;
+  stdout: FakeStdout;
+  restore: () => void;
+  promise: Promise<string>;
+} {
+  const stdin = new FakeStdin();
+  const stdout = new FakeStdout();
+  const restore = withFakeStreams(stdin, stdout);
+  const channel = new CliInputChannel();
+  const promise = channel.readLine({
+    message: "> ",
+    suggest: () => [],
+    ...overrides,
+  });
+  return { stdin, stdout, restore, promise };
+}
+
+describe("CliInputChannel TTY 编排", () => {
+  it("按键输入回车提交并恢复终端状态", async () => {
+    const { stdin, stdout, restore, promise } = startTtyRead();
+    try {
+      stdin.emit("keypress", "h", { name: "h", sequence: "h" });
+      stdin.emit("keypress", "i", { name: "i", sequence: "i" });
+      stdin.emit("keypress", "\r", { name: "return", sequence: "\r" });
+
+      await expect(promise).resolves.toBe("hi");
+      expect(stdin.rawModeCalls).toEqual([true, false]);
+      expect(stdin.resumeCount).toBe(1);
+      expect(stdin.pauseCount).toBe(1);
+      const written = stdout.chunks.join("");
+      expect(written).toContain("\x1b[?2004h");
+      expect(written).toContain("\x1b[?2004l");
+    } finally {
+      restore();
+    }
+  });
+
+  it("窗口尺寸变化触发重绘", async () => {
+    const { stdin, stdout, restore, promise } = startTtyRead();
+    try {
+      const before = stdout.chunks.length;
+      stdout.emit("resize");
+      expect(stdout.chunks.length).toBeGreaterThan(before);
+
+      stdin.emit("keypress", "x", { name: "x", sequence: "x" });
+      stdin.emit("keypress", "\r", { name: "return", sequence: "\r" });
+      await expect(promise).resolves.toBe("x");
+    } finally {
+      restore();
+    }
+  });
+
+  it("Ctrl+C 取消输入", async () => {
+    const { stdin, restore, promise } = startTtyRead();
+    try {
+      stdin.emit("keypress", "\u0003", { name: "c", ctrl: true });
+
+      await expect(promise).rejects.toBeInstanceOf(CancelError);
+    } finally {
+      restore();
+    }
+  });
+
+  it("空输入时 Ctrl+D 视为 EOF 取消", async () => {
+    const { stdin, restore, promise } = startTtyRead();
+    try {
+      stdin.emit("keypress", "\u0004", { name: "d", ctrl: true });
+
+      await expect(promise).rejects.toBeInstanceOf(CancelError);
+    } finally {
+      restore();
+    }
+  });
+
+  it("外部中断以 InputAbortedError 拒绝并携带当前草稿", async () => {
+    const controller = new AbortController();
+    const { stdin, restore, promise } = startTtyRead({
+      signal: controller.signal,
+      initialInput: "草",
+    });
+    try {
+      stdin.emit("keypress", "稿", { name: "稿", sequence: "稿" });
+      controller.abort();
+
+      await expect(promise).rejects.toMatchObject({ draft: "草稿" });
+    } finally {
+      restore();
+    }
+  });
+});
