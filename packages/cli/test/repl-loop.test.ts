@@ -126,6 +126,7 @@ beforeEach(() => {
   mocks.buildBackgroundNotice.mockReturnValue("后台通知");
 });
 
+// 对应 repl.feature → 场景:后台子任务完成时通知并保留用户草稿
 describe("runConversationRepl 主循环", () => {
   it("采集普通输入后执行回合并展示本轮用量", async () => {
     const { state, channels, session } = makeState(makeSession());
@@ -275,6 +276,7 @@ describe("runConversationRepl 主循环", () => {
   });
 });
 
+// 对应 repl.feature → 场景:后台子任务完成时通知并保留用户草稿
 describe("runReplConversation 入口", () => {
   /**
    * 构造入口测试所需的启动参数

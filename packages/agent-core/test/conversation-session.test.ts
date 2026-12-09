@@ -166,6 +166,10 @@ describe("ConversationSession.create", () => {
   });
 });
 
+// 对应 session.feature → 场景:后续轮次沿用本地会话历史
+// 对应 session.feature → 场景:取消当前轮次后恢复对话
+// 对应 session.feature → 场景:可预期业务错误不终止会话
+// 对应 conversation.feature → 场景:子 Agent 隔离执行过程并只回传结论
 describe("ConversationSession.runTurn", () => {
   it("成功回合：用量逐轮累加，lastInputTokens 按主会话口径更新", async () => {
     const { session } = await makeSession();
@@ -300,6 +304,10 @@ describe("ConversationSession.runTurn", () => {
   });
 });
 
+// 对应 session.feature → 场景:清空会话但保留运行时
+// 对应 session.feature → 场景:导出包含完整交互的会话存档
+// 对应 session.feature → 场景:空会话不生成导出文件
+// 对应 session.feature → 场景:会话资源被完整且幂等地释放
 describe("ConversationSession.clear / exportSession / dispose", () => {
   it("clear 重置历史、用量与任务清单，返回清空条数", async () => {
     const { session } = await makeSession();

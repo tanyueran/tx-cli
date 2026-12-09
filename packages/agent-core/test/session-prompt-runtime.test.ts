@@ -159,6 +159,7 @@ describe("createConversationRuntime", () => {
   });
 });
 
+// 对应 session.feature → 场景:会话资源被完整且幂等地释放
 describe("disposeConversationRuntime", () => {
   it("先关闭 MCP 连接再释放沙箱", async () => {
     const order: string[] = [];

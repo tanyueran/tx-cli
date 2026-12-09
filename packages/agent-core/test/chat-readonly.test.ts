@@ -57,6 +57,7 @@ beforeEach(() => {
   executeConversationTurnMock.mockReset();
 });
 
+// 对应 conversation.feature → 场景大纲:Chat 只读约束不受沙箱配置影响
 describe("Chat 强制只读跨装配", () => {
   it.each([
     {

@@ -3,6 +3,9 @@ import { CliError, runInBackgroundScope } from "@tanyueran/agent-common";
 import { createInteractiveApprover } from "@tanyueran/agent-core/sandbox/runtime/interactive-approver";
 import { createMockChannels } from "./helpers/mock-channels";
 
+// 对应 sandbox-permission.feature → 场景大纲:allow、deny 与 ask 决定工具调用的处理方式
+// 对应 sandbox-permission.feature → 场景:本会话授权只复用于当前会话
+// 对应 sandbox-permission.feature → 场景:非交互环境中的审批请求失败关闭
 describe("createInteractiveApprover.ask", () => {
   it.each(["once", "session", "always", "deny"] as const)(
     "普通命令审批返回用户选择的 %s",

@@ -103,6 +103,10 @@ function makeOptions(
   };
 }
 
+// 对应 repl.feature → 场景:帮助与补全面板只展示当前可用能力
+// 对应 repl.feature → 场景:查看和切换思考档位
+// 对应 repl.feature → 场景:清空会话并保留多轮交互
+// 对应 repl.feature → 场景:导出当前会话并处理空会话
 describe("createReplState", () => {
   it("初始化终端状态并按目录构建技能建议", () => {
     const channels = createMockChannels();
@@ -232,6 +236,8 @@ describe("printTurnUsage", () => {
   });
 });
 
+// 对应 repl.feature → 场景:帮助与补全面板只展示当前可用能力
+// 对应 repl.feature → 场景大纲:查看任务清单与沙箱权限状态
 describe("printReadyPanel", () => {
   it("展示模式、模型、用量、技能、MCP 与命令提示，并缩进装配警告", () => {
     const channels = createMockChannels();

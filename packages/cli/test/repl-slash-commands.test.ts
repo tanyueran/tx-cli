@@ -101,6 +101,7 @@ describe("buildSkillTask", () => {
   });
 });
 
+// 对应 repl.feature → 场景:帮助与补全面板只展示当前可用能力
 describe("filterSuggestions", () => {
   // 模拟 chat 模式：无沙箱、无任务清单、无技能
   const chatCommands = buildSlashCommands(makeDeps(new SkillCatalog([])));
@@ -183,6 +184,7 @@ describe("filterSuggestions", () => {
   });
 });
 
+// 对应 repl.feature → 场景:帮助与补全面板只展示当前可用能力
 describe("filterInlineSkillSuggestions", () => {
   const skills = [
     { name: "review", description: "评审", group: "skill" as const },
@@ -244,6 +246,7 @@ describe("matchSlashCommand", () => {
   });
 });
 
+// 对应 repl.feature → 场景:帮助与补全面板只展示当前可用能力
 describe("buildCommandSuggestions / buildSkillSuggestions", () => {
   it("available=false 的命令不进入建议列表", () => {
     const commands = buildSlashCommands(makeDeps(new SkillCatalog([])));
@@ -281,6 +284,12 @@ describe("buildCommandSuggestions / buildSkillSuggestions", () => {
   });
 });
 
+// 对应 repl.feature → 场景:查看和切换思考档位
+// 对应 repl.feature → 场景:查看技能并按技能手册执行任务
+// 对应 repl.feature → 场景:清空会话并保留多轮交互
+// 对应 repl.feature → 场景:导出当前会话并处理空会话
+// 对应 repl.feature → 场景:帮助与补全面板只展示当前可用能力
+// 对应 repl.feature → 场景大纲:查看任务清单与沙箱权限状态
 describe("buildSlashCommands 执行体", () => {
   it("/think 无参打印当前档位且不修改", async () => {
     const commands = buildSlashCommands(makeDeps(new SkillCatalog([])));
@@ -467,6 +476,7 @@ describe("buildSlashCommands 执行体", () => {
   });
 });
 
+// 对应 repl.feature → 场景:帮助与补全面板只展示当前可用能力
 describe("printHelp", () => {
   it("标签按显示宽度对齐，含参数占位的命令完整展示", () => {
     const catalog = new SkillCatalog([

@@ -139,6 +139,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+// 对应 sandbox-permission.feature → 场景大纲:allow、deny 与 ask 决定工具调用的处理方式
+// 对应 sandbox-permission.feature → 场景:复合命令中的拒绝条件优先于局部允许
 describe("SandboxContext.guard", () => {
   it("deny 判定返回失败输出并写审计", async () => {
     const context = makeContext({
@@ -386,6 +388,7 @@ describe("SandboxContext.evaluate", () => {
   });
 });
 
+// 对应 sandbox-permission.feature → 场景大纲:allow、deny 与 ask 决定工具调用的处理方式
 describe("SandboxContext.guard: MCP 授权粒度", () => {
   /** 可写 MCP 工具元信息 */
   const writableMeta = {

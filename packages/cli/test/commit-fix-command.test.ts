@@ -41,6 +41,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+// 对应 file-and-server.feature → 场景:确认后按规范提交 ONES 修复信息
+// 对应 file-and-server.feature → 场景大纲:不满足提交条件或用户取消时不创建提交
 describe("runCommitFixAction", () => {
   it("当前目录不是 git 仓库时直接失败", async () => {
     mocks.checkIsRepo.mockResolvedValue(false);

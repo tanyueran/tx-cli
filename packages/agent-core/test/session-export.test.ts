@@ -49,6 +49,7 @@ function makeMeta(usage: TokenUsage = createEmptyUsage()) {
   };
 }
 
+// 对应 session.feature → 场景:导出包含完整交互的会话存档
 describe("formatSessionMarkdown", () => {
   it("输出文件头、消息正文与工具调用配对", () => {
     const markdown = formatSessionMarkdown(makeHistory(), makeMeta());
@@ -117,6 +118,7 @@ describe("formatSessionMarkdown", () => {
   });
 });
 
+// 对应 session.feature → 场景:导出包含完整交互的会话存档
 describe("writeSessionMarkdown", () => {
   it("写入带时间戳的 Markdown 文件并返回路径", async () => {
     const dir = await mkdtemp(join(tmpdir(), "tx-cli-session-export-"));

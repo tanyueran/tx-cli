@@ -116,6 +116,8 @@ function makeHandle(
   return { handle: createDelegateTaskTool(dispatcher), dispatcher };
 }
 
+// 对应 conversation.feature → 场景:Agent 为复杂任务提供执行工具带
+// 对应 conversation.feature → 场景:子 Agent 隔离执行过程并只回传结论
 describe("createDelegateTaskTool", () => {
   it("缺少 task 参数时返回失败说明", async () => {
     const handle = makeHandle(vi.fn()).handle;
@@ -323,6 +325,7 @@ describe("filterSubAgentTools", () => {
   });
 });
 
+// 对应 conversation.feature → 场景:子 Agent 隔离执行过程并只回传结论
 describe("createSubAgentRunner", () => {
   it("每次派生使用独立历史，任务与背景写入首条用户消息", async () => {
     // 历史数组按引用传给 streamResponse 且随后会被继续追加：调用当场做快照
@@ -778,6 +781,7 @@ describe("attachSubAgentTools", () => {
   });
 });
 
+// 对应 conversation.feature → 场景:子 Agent 隔离执行过程并只回传结论
 describe("createSubAgentDispatcher", () => {
   it("background 派生立即返回句柄，结论经 waitForAll 后写入节点并产生终态事件", async () => {
     let release!: (result: { output: string }) => void;
@@ -985,6 +989,7 @@ describe("createSubAgentDispatcher", () => {
   });
 });
 
+// 对应 conversation.feature → 场景:子 Agent 隔离执行过程并只回传结论
 describe("task_status / task_stop 工具", () => {
   it("task_status 无参列出全部任务（含 runId 口径的状态行）", async () => {
     let release!: (result: { output: string }) => void;
@@ -1200,6 +1205,7 @@ describe("task_status / task_stop 工具", () => {
   });
 });
 
+// 对应 conversation.feature → 场景:子 Agent 隔离执行过程并只回传结论
 describe("createSubAgentRunner 后台控制钩子", () => {
   it("control.shouldStop 为真时在循环安全点抛 CancelError 终止运行", async () => {
     streamResponseMock

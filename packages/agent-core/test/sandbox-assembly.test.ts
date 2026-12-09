@@ -59,6 +59,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
+// 对应 sandbox-permission.feature → 场景大纲:危险配置按来源与目录信任决定是否降级
 describe("resolveUntrustedFallback", () => {
   it("已在信任目录内时返回 null（无需处理，不弹确认）", async () => {
     const calls: string[] = [];
@@ -143,6 +144,7 @@ describe("resolveUntrustedFallback", () => {
   });
 });
 
+// 对应 sandbox-permission.feature → 场景:始终授权在当前项目内跨会话复用
 describe("grantGlobalTrust", () => {
   it("写入空配置时创建 sandbox.trustDirectories 并保留文件其余段", () => {
     const configPath = join(dir, "config.json");

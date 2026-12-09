@@ -85,6 +85,12 @@ afterEach(() => {
   rmSync(tempDir, { recursive: true, force: true });
 });
 
+// 对应 scaffold.feature → 场景大纲:命令行已提供名称且只有一个模板时直接生成
+// 对应 scaffold.feature → 场景大纲:命令未提供名称时通过交互补录后生成
+// 对应 scaffold.feature → 场景:存在多个模板时按用户选择生成
+// 对应 scaffold.feature → 场景:目标已存在且拒绝覆盖时保持原内容
+// 对应 scaffold.feature → 场景:确认覆盖后移除旧内容并重新生成模块
+// 对应 scaffold.feature → 场景:名称为相对路径时按命令执行目录生成
 describe("runScaffold 完整工作流", () => {
   it("trim 命令行名称，且不触发 input；单模板无需 select", async () => {
     const template = createTemplate("single", "单模板", {
