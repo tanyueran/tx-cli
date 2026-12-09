@@ -11,7 +11,7 @@
     "build": "pnpm --filter @tanyueran/cli build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage",
+    "test:coverage": "vitest run --coverage && node ./script/check-coverage.mjs",
     "type-check": "tsc --noEmit && pnpm --filter \"@tanyueran/*\" --if-present type-check",
     "deps:check": "depcruise --config .dependency-cruiser.mjs packages",
     "lint": "eslint packages/",

@@ -6,6 +6,9 @@ export default defineConfig({
     globalSetup: ["packages/cli/test/global-setup.ts"],
     coverage: {
       include: ["packages/*/src/**/*.ts"],
+      // 纯类型文件、barrel 导出与 CLI 进程入口不计入覆盖率，
+      // 避免 0 行文件稀释分母；CLI 入口由真实进程 E2E 覆盖，子进程覆盖率不在此采集
+      exclude: ["**/index.ts", "**/types.ts", "packages/cli/src/cli.ts"],
       reporter: ["text", "html", "json-summary"],
       thresholds: {
         statements: 75,
