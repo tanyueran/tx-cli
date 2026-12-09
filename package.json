@@ -16,6 +16,7 @@
     "deps:check": "depcruise --config .dependency-cruiser.mjs packages",
     "lint": "eslint packages/",
     "lint:fix": "eslint packages/ --fix",
+    "verify": "pnpm lint && pnpm type-check && pnpm deps:check && pnpm test:coverage && pnpm build",
     "clean": "pnpm --filter \"@tanyueran/*\" --if-present clean",
     "publish:cli": "node ./script/publish-cli.cjs",
     "changelog": "conventional-changelog -n ./changelog.config.mjs -i CHANGELOG.md -s -k packages/cli/package.json -t \"@tanyueran/cli@\"",
